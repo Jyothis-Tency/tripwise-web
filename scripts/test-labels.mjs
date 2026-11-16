@@ -82,3 +82,4 @@ if (bannedFound > 0) {
 }
 
 console.log('All label tests passed successfully!');
+

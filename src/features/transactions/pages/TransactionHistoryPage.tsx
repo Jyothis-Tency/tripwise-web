@@ -864,6 +864,148 @@ export function TransactionHistoryPage() {
                 )}
               </div>
 
+              {/* Summary breakdown cards — always visible */}
+              {ledger?.summary && (() => {
+                const s = ledger.summary;
+                const name = ledger.party.displayName || selectedParty?.name || "Person";
+
+                if (roleViewTab === "agency") {
+                  const cards = [
+                    {
+                      label: "Total bills",
+                      value: s.agencyBilled ?? 0,
+                      sublabel: "Trips & duties booked",
+                      color: "text-amber-700 dark:text-amber-300",
+                      bg: "bg-amber-50/60 dark:bg-amber-500/10",
+                      border: "border-amber-200 dark:border-amber-500/30",
+                    },
+                    {
+                      label: "Money received",
+                      value: s.agencyReceived ?? 0,
+                      sublabel: `Paid by ${name}`,
+                      color: "text-emerald-700 dark:text-emerald-300",
+                      bg: "bg-emerald-50/60 dark:bg-emerald-500/10",
+                      border: "border-emerald-200 dark:border-emerald-500/30",
+                    },
+                    {
+                      label: "Still to get",
+                      value: Math.max(0, s.agencyOutstanding ?? 0),
+                      sublabel: "Bills − received",
+                      color: "text-indigo-700 dark:text-indigo-300",
+                      bg: "bg-indigo-50/60 dark:bg-indigo-500/10",
+                      border: "border-indigo-200 dark:border-indigo-500/30",
+                    },
+                  ];
+                  return (
+                    <div className="grid grid-cols-3 gap-3">
+                      {cards.map((c) => (
+                        <div key={c.label} className={`rounded-xl border p-3.5 ${c.bg} ${c.border}`}>
+                          <div className={`text-lg font-extrabold tabular-nums ${c.color}`}>
+                            {formatRupees(c.value)}
+                          </div>
+                          <div className="mt-0.5 text-xs font-bold text-slate-700 dark:text-[#c8cce8]">{c.label}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8d94b8]">{c.sublabel}</div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+
+                if (roleViewTab === "driver") {
+                  const cards = [
+                    {
+                      label: "Driver earned",
+                      value: s.driverEarned ?? 0,
+                      sublabel: "From trips driven",
+                      color: "text-purple-700 dark:text-purple-300",
+                      bg: "bg-purple-50/60 dark:bg-purple-500/10",
+                      border: "border-purple-200 dark:border-purple-500/30",
+                    },
+                    {
+                      label: "Paid so far",
+                      value: s.driverPaid ?? 0,
+                      sublabel: "Salary + advances",
+                      color: "text-emerald-700 dark:text-emerald-300",
+                      bg: "bg-emerald-50/60 dark:bg-emerald-500/10",
+                      border: "border-emerald-200 dark:border-emerald-500/30",
+                    },
+                    {
+                      label: "Still to give",
+                      value: Math.max(0, s.driverPayable ?? 0),
+                      sublabel: "Earned − paid",
+                      color: "text-indigo-700 dark:text-indigo-300",
+                      bg: "bg-indigo-50/60 dark:bg-indigo-500/10",
+                      border: "border-indigo-200 dark:border-indigo-500/30",
+                    },
+                  ];
+                  return (
+                    <div className="grid grid-cols-3 gap-3">
+                      {cards.map((c) => (
+                        <div key={c.label} className={`rounded-xl border p-3.5 ${c.bg} ${c.border}`}>
+                          <div className={`text-lg font-extrabold tabular-nums ${c.color}`}>
+                            {formatRupees(c.value)}
+                          </div>
+                          <div className="mt-0.5 text-xs font-bold text-slate-700 dark:text-[#c8cce8]">{c.label}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8d94b8]">{c.sublabel}</div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+
+                // "all" / Everything tab
+                const cards = [
+                  {
+                    label: "Total bills",
+                    value: s.agencyBilled ?? 0,
+                    sublabel: "Agency trips booked",
+                    color: "text-amber-700 dark:text-amber-300",
+                    bg: "bg-amber-50/60 dark:bg-amber-500/10",
+                    border: "border-amber-200 dark:border-amber-500/30",
+                  },
+                  {
+                    label: "Driver earned",
+                    value: s.driverEarned ?? 0,
+                    sublabel: "Trips he drove",
+                    color: "text-purple-700 dark:text-purple-300",
+                    bg: "bg-purple-50/60 dark:bg-purple-500/10",
+                    border: "border-purple-200 dark:border-purple-500/30",
+                  },
+                  {
+                    label: "Money received",
+                    value: s.agencyReceived ?? 0,
+                    sublabel: `Paid by ${name}`,
+                    color: "text-emerald-700 dark:text-emerald-300",
+                    bg: "bg-emerald-50/60 dark:bg-emerald-500/10",
+                    border: "border-emerald-200 dark:border-emerald-500/30",
+                  },
+                  {
+                    label: "Money given",
+                    value: s.driverPaid ?? 0,
+                    sublabel: `Salary & advances`,
+                    color: "text-slate-700 dark:text-slate-300",
+                    bg: "bg-slate-50/60 dark:bg-slate-500/10",
+                    border: "border-slate-200 dark:border-slate-700",
+                  },
+                ];
+                // Filter out zero-value cards for clean display
+                const visibleCards = cards.filter((c) => c.value > 0.01);
+                if (visibleCards.length === 0) return null;
+                return (
+                  <div className={`grid gap-3 ${visibleCards.length === 4 ? "grid-cols-2 sm:grid-cols-4" : visibleCards.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+                    {visibleCards.map((c) => (
+                      <div key={c.label} className={`rounded-xl border p-3.5 ${c.bg} ${c.border}`}>
+                        <div className={`text-lg font-extrabold tabular-nums ${c.color}`}>
+                          {formatRupees(c.value)}
+                        </div>
+                        <div className="mt-0.5 text-xs font-bold text-slate-700 dark:text-[#c8cce8]">{c.label}</div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8d94b8]">{c.sublabel}</div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+
               {/* Sub-tabs for Dual-Role: [ Everything ] [ As Agency ] [ As Driver ] */}
               {isDualRole && (
                 <div className="flex gap-1.5 rounded-xl bg-[var(--bg-card)] border border-slate-200 p-1 w-fit dark:border-[#252c4d]">

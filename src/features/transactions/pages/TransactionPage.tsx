@@ -157,11 +157,19 @@ export function TransactionPage() {
     const hasDr = selectedParty.roles.includes("driver");
 
     if (hasAg && !hasDr) {
-      // Agency only: only 1 choice -> auto-select and HIDE For
+      // Agency only: show "For" with agency type + Other
       if (direction === "in") {
-        return { hideFor: true, autoPurpose: "agency_payment" as Purpose, options: [] };
+        const opts = [
+          { value: "agency_payment" as Purpose, label: "Payment for trips" },
+          { value: "other" as Purpose, label: "Other" },
+        ];
+        return { hideFor: false, autoPurpose: "agency_payment" as Purpose, options: opts };
       } else {
-        return { hideFor: true, autoPurpose: "agency_payout" as Purpose, options: [] };
+        const opts = [
+          { value: "agency_payout" as Purpose, label: "Money for agency" },
+          { value: "other" as Purpose, label: "Other" },
+        ];
+        return { hideFor: false, autoPurpose: "agency_payout" as Purpose, options: opts };
       }
     }
 
@@ -360,9 +368,9 @@ export function TransactionPage() {
 
   return (
     <div className="flex h-screen w-full flex-col overflow-y-auto bg-[var(--bg-main)] text-slate-800 dark:text-[#eef0ff]">
-      <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:py-8 space-y-6">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
         {/* Top Header */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
               <Wallet className="h-5 w-5" />
@@ -385,7 +393,7 @@ export function TransactionPage() {
 
         {/* Saved Success Confirmation Screen */}
         {savedSuccessSentence ? (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 text-center dark:border-emerald-500/30 dark:bg-emerald-500/10 space-y-4">
+          <div className="mx-auto max-w-md rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 text-center dark:border-emerald-500/30 dark:bg-emerald-500/10 space-y-4">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300">
               <Check className="h-6 w-6 stroke-[3]" />
             </div>
@@ -418,7 +426,8 @@ export function TransactionPage() {
             </div>
           </div>
         ) : (
-          <div className="space-y-6">
+          /* 2-column desktop layout: left = WHO, right = form */
+          <div className="grid grid-cols-1 md:grid-cols-[2fr_3fr] gap-6 items-start">
             {/* 1. Who? Section */}
             <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-5 shadow-xs dark:border-[#252c4d] space-y-3">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
@@ -522,6 +531,9 @@ export function TransactionPage() {
                 </div>
               )}
             </div>
+
+            {/* RIGHT COLUMN: form sections */}
+            <div className="space-y-6">
 
             {/* 2. What happened? (Direction & For) */}
             <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-5 shadow-xs dark:border-[#252c4d] space-y-4">
@@ -805,6 +817,7 @@ export function TransactionPage() {
                   "Save transaction"
                 )}
               </button>
+            </div>
             </div>
           </div>
         )}

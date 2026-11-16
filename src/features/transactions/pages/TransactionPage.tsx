@@ -269,15 +269,16 @@ export function TransactionPage() {
     const amt = parseFloat(amount) || 0;
     const curNet = selectedParty.balance?.netBalance || 0;
     const personName = selectedParty.name;
+    const hasAg = selectedParty.roles.includes("agency");
 
     // Positive = party owes owner; Negative = owner owes party
     const nextNet = direction === "in" ? curNet - amt : curNet + amt;
 
-    // Sentence confirmation
+    // Sentence confirmation: Agency & Dual-role -> "will give you", Pure Driver -> "You will give"
     let afterSentence = "No balance";
-    if (nextNet > 0.01) {
-      afterSentence = `${personName} will give you ${formatRupees(nextNet)}`;
-    } else if (nextNet < -0.01) {
+    if (hasAg) {
+      afterSentence = `${personName} will give you ${formatRupees(Math.abs(nextNet))}`;
+    } else {
       afterSentence = `You will give ${personName} ${formatRupees(Math.abs(nextNet))}`;
     }
 
@@ -527,6 +528,7 @@ export function TransactionPage() {
                     selectedParty.name,
                     selectedParty.balance?.netBalance || 0,
                     selectedParty.balance?.direction,
+                    selectedParty.roles,
                   )}
                 </div>
               )}

@@ -134,10 +134,20 @@ export function formatPartySentence(
   name: string,
   netBalance: number,
   direction?: 'party_owes_owner' | 'owner_owes_party' | 'settled',
+  roles: string[] = [],
 ): string {
-  const dir = direction ?? (netBalance > 0.01 ? 'party_owes_owner' : netBalance < -0.01 ? 'owner_owes_party' : 'settled');
   const formatted = formatRupees(Math.abs(netBalance));
+  const isAgencyOrDual = roles.includes('agency');
 
+  if (isAgencyOrDual) {
+    return LABELS_EN.owesYouSentence(name, formatted);
+  }
+
+  if (roles.includes('driver')) {
+    return LABELS_EN.youOweSentence(name, formatted);
+  }
+
+  const dir = direction ?? (netBalance > 0.01 ? 'party_owes_owner' : netBalance < -0.01 ? 'owner_owes_party' : 'settled');
   if (dir === 'party_owes_owner') {
     return LABELS_EN.owesYouSentence(name, formatted);
   }

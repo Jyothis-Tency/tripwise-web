@@ -484,17 +484,18 @@ export function TransactionHistoryPage() {
     const agOutstanding = ledger?.summary?.agencyOutstanding ?? selectedParty?.balance.agencyOutstanding ?? 0;
     const drPayable = ledger?.summary?.driverPayable ?? selectedParty?.balance.driverPayable ?? 0;
 
+    const partyRoles = ledger?.party.roles || selectedParty?.roles || [];
+    const hasAgency = partyRoles.includes("agency");
+    const hasDriver = partyRoles.includes("driver");
+    const isAgencyOrDual = hasAgency; // agency or agency+driver
+    const isPureDriver = hasDriver && !hasAgency;
+
     if (roleViewTab === "agency") {
       const amount = Math.abs(agOutstanding);
-      const isOwes = agOutstanding > 0.01;
       const isExtra = agOutstanding < -0.01;
-      const sentence = isOwes
-        ? `${personName} will give you`
-        : isExtra
-          ? `${personName} paid extra`
-          : labels.noBalance;
-      const pillText = isOwes ? `To get ${formatRupees(amount)}` : isExtra ? `Extra paid ${formatRupees(amount)}` : labels.noBalance;
-      const pillCls = isOwes ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : isExtra ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+      const sentence = `${personName} will give you`;
+      const pillText = isExtra ? `Extra paid ${formatRupees(amount)}` : amount > 0.01 ? `To get ${formatRupees(amount)}` : labels.noBalance;
+      const pillCls = isExtra ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400" : amount > 0.01 ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
 
       const breakdown = [
         { label: "Bills for trips he booked", amount: ledger?.summary?.agencyBilled || 0, sign: "+" },
@@ -508,21 +509,15 @@ export function TransactionHistoryPage() {
         pillText,
         pillCls,
         breakdown,
-        finalLabel: isOwes ? `${personName} will give you` : isExtra ? "You will return / adjust" : labels.noBalance,
+        finalLabel: `${personName} will give you`,
       };
     }
 
     if (roleViewTab === "driver") {
       const amount = Math.abs(drPayable);
-      const isOwes = drPayable > 0.01;
-      const isDriverOwes = drPayable < -0.01;
-      const sentence = isOwes
-        ? `You will give ${personName}`
-        : isDriverOwes
-          ? `${personName} owes you advance`
-          : labels.noBalance;
-      const pillText = isOwes ? `To give ${formatRupees(amount)}` : isDriverOwes ? `To get ${formatRupees(amount)}` : labels.noBalance;
-      const pillCls = isOwes ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : isDriverOwes ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+      const sentence = `You will give ${personName}`;
+      const pillText = amount > 0.01 ? `To give ${formatRupees(amount)}` : labels.noBalance;
+      const pillCls = amount > 0.01 ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
 
       const breakdown = [
         { label: "Driver earned (trips he drove)", amount: ledger?.summary?.driverEarned || 0, sign: "+" },
@@ -536,21 +531,29 @@ export function TransactionHistoryPage() {
         pillText,
         pillCls,
         breakdown,
-        finalLabel: isOwes ? `You will give ${personName}` : isDriverOwes ? `${personName} will give you` : labels.noBalance,
+        finalLabel: `You will give ${personName}`,
       };
     }
 
     // Role view 'all' (Everything)
     const amount = Math.abs(net);
-    const isPartyOwes = net > 0.01;
-    const isOwnerOwes = net < -0.01;
-    const sentence = isPartyOwes
+    const sentence = isAgencyOrDual
       ? `${personName} will give you`
-      : isOwnerOwes
+      : isPureDriver
         ? `You will give ${personName}`
-        : labels.noBalance;
-    const pillText = isPartyOwes ? `To get ${formatRupees(amount)}` : isOwnerOwes ? `To give ${formatRupees(amount)}` : labels.noBalance;
-    const pillCls = isPartyOwes ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : isOwnerOwes ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+        : net > 0.01
+          ? `${personName} will give you`
+          : net < -0.01
+            ? `You will give ${personName}`
+            : labels.noBalance;
+
+    const pillText = isAgencyOrDual
+      ? (amount > 0.01 ? `To get ${formatRupees(amount)}` : labels.noBalance)
+      : (amount > 0.01 ? `To give ${formatRupees(amount)}` : labels.noBalance);
+
+    const pillCls = isAgencyOrDual
+      ? (amount > 0.01 ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]")
+      : (amount > 0.01 ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]");
 
     let breakdown = ledger?.hero?.breakdown || [];
     if (breakdown.length === 0) {
@@ -580,7 +583,7 @@ export function TransactionHistoryPage() {
       pillText,
       pillCls,
       breakdown,
-      finalLabel: isPartyOwes ? `${personName} will give you` : isOwnerOwes ? `You will give ${personName}` : labels.noBalance,
+      finalLabel: sentence,
     };
   }, [ledger, selectedParty, roleViewTab, isDualRole, labels.noBalance]);
 

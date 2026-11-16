@@ -1,7 +1,16 @@
 import type { AgencyCashInCashOutDetail } from "../cash-in-cash-out/api";
 import { vehicleAgencyLedgerMargin } from "./vehicleAgencyLedgerMargin";
 
-export type AgencyTxType = "Bulk" | "Vehicle" | "Cash in" | "Cash out";
+export type AgencyTxType =
+  | "Bulk Duty"
+  | "Vehicle Trip"
+  | "Payment Received"
+  | "Payout to Agency"
+  | "Offset"
+  | "Bulk"
+  | "Vehicle"
+  | "Cash in"
+  | "Cash out";
 
 export type AgencyTxTripDetail =
   | { kind: "vehicle"; tripId: string }
@@ -165,7 +174,7 @@ export function buildAgencyTxRows(
       id: stableKey,
       date: row.date,
       amount: Number(row.grandTotal) || 0,
-      type: "Bulk",
+      type: "Bulk Duty",
       flow: "in",
       method: "—",
       notes: bulkGroupNotes(row, tripCount),
@@ -181,12 +190,12 @@ export function buildAgencyTxRows(
         ? /^cash\s*in\b/i.test(rawNotes)
           ? rawNotes
           : `Cash in · ${rawNotes}`
-        : "Cash in";
+        : "Payment received";
       return {
         id: `in-${r._id}`,
         date: r.paymentDate,
         amount: r.amount,
-        type: "Cash in",
+        type: "Payment Received",
         flow: "in",
         method: r.paymentMethod || "—",
         notes,
@@ -210,7 +219,7 @@ export function buildAgencyTxRows(
         id: `vehicle-${t._id}`,
         date: t.date,
         amount,
-        type: "Vehicle",
+        type: "Vehicle Trip",
         flow: "in",
         method: "—",
         notes: [tripLabel, route, costNote].filter(Boolean).join(" · "),
@@ -224,10 +233,10 @@ export function buildAgencyTxRows(
       id: `out-${r._id}`,
       date: r.paymentDate,
       amount: r.amount,
-      type: "Cash out",
+      type: "Payout to Agency",
       flow: "out",
       method: r.paymentMethod || "—",
-      notes: r.notes || "Cash given to agency",
+      notes: r.notes || "Payout to agency",
       sortTime: sortTime(r.paymentDate, r._id),
     }),
   );

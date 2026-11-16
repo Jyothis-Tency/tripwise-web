@@ -53,8 +53,31 @@ import { useAuth } from "../../../hooks/useAuth";
 type EntityTab = CashInCashOutTabId;
 type DetailTabId = CashInCashOutDetailTabId;
 type SortDir = "desc" | "asc";
-type AgencyTypeFilter = "all" | AgencyTxType;
-type DriverTypeFilter = "all" | "Vehicle" | "Bulk" | "Salary" | "Advance";
+type AgencyTypeFilter =
+  | "all"
+  | "Bulk Duty"
+  | "Vehicle Trip"
+  | "Payment Received"
+  | "Payout to Agency"
+  | "Offset"
+  | "Bulk"
+  | "Vehicle"
+  | "Cash in"
+  | "Cash out";
+type DriverTypeFilter =
+  | "all"
+  | "Trip Bata"
+  | "Bulk Duty Advance"
+  | "Bulk Duty Bata"
+  | "Reimbursement"
+  | "Salary Paid"
+  | "Advance Given"
+  | "Advance Returned"
+  | "Offset"
+  | "Vehicle"
+  | "Bulk"
+  | "Salary"
+  | "Advance";
 type TypeFilter = AgencyTypeFilter | DriverTypeFilter;
 
 type TxRow = {
@@ -62,7 +85,7 @@ type TxRow = {
   date: string | null;
   amount: number;
   /** Display label in Type column */
-  type: AgencyTxType | "Salary" | "Advance";
+  type: string;
   /** Controls +/- amount color (money toward vs away from entity books) */
   flow: "in" | "out";
   method: string;
@@ -74,18 +97,73 @@ type TxRow = {
 function txTypeBadgeClass(type: string): string {
   switch (type) {
     case "Bulk":
+    case "Bulk Duty":
       return "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]";
     case "Vehicle":
+    case "Vehicle Trip":
+    case "Trip Bata":
       return "bg-sky-50 text-sky-700 dark:bg-[#0c2a3a] dark:text-[#7dd3fc]";
-    case "Salary":
+    case "Payment Received":
     case "Cash in":
       return "bg-emerald-50 text-emerald-700 dark:bg-[#0d3325] dark:text-[#34d399]";
+    case "Salary":
+    case "Salary Paid":
+      return "bg-emerald-50 text-emerald-700 dark:bg-[#0d3325] dark:text-[#34d399]";
     case "Advance":
+    case "Advance Given":
       return "bg-amber-50 text-amber-800 dark:bg-[#3d2e12] dark:text-[#fcd34d]";
+    case "Advance Returned":
+      return "bg-teal-50 text-teal-800 dark:bg-[#13352c] dark:text-[#5eead4]";
+    case "Payout to Agency":
     case "Cash out":
       return "bg-amber-50 text-amber-800 dark:bg-[#3d2e12] dark:text-[#fcd34d]";
+    case "Bulk Duty Advance":
+    case "Bulk Duty Bata":
+      return "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]";
+    case "Reimbursement":
+      return "bg-purple-50 text-purple-700 dark:bg-[#2b1b4d] dark:text-[#d8b4fe]";
+    case "Offset":
+      return "bg-violet-50 text-violet-700 dark:bg-[#2c1d4d] dark:text-[#c4b5fd]";
     default:
       return "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+  }
+}
+
+function partyListPill(
+  remaining: number | null | undefined,
+  kind: "Agency" | "Driver" | string,
+) {
+  if (remaining == null) return null;
+  const rem = Math.round(Number(remaining) * 100) / 100;
+  if (Math.abs(rem) < 0.01) {
+    return {
+      text: "Settled",
+      cls: "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]",
+    };
+  }
+  if (kind === "Driver") {
+    if (rem > 0) {
+      return {
+        text: `Pay ${fmtCardCurrency(rem)}`,
+        cls: "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]",
+      };
+    }
+    return {
+      text: `Credit ${fmtCardCurrency(Math.abs(rem))}`,
+      cls: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400",
+    };
+  } else {
+    // Agency
+    if (rem > 0) {
+      return {
+        text: `Due ${fmtCardCurrency(rem)}`,
+        cls: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+      };
+    }
+    return {
+      text: `Credit ${fmtCardCurrency(Math.abs(rem))}`,
+      cls: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400",
+    };
   }
 }
 
@@ -169,7 +247,7 @@ function formatDate(d?: string | null) {
     const x = parseSafeDate(raw);
     if (!x || Number.isNaN(x.getTime())) return "—";
     return x.toLocaleDateString("en-IN", {
-      day: "numeric",
+      day: "2-digit",
       month: "short",
       year: "numeric",
     });
@@ -179,7 +257,7 @@ function formatDate(d?: string | null) {
   if (Number.isNaN(x.getTime())) return "—";
   return x.toLocaleDateString("en-IN", {
     timeZone: APP_TIMEZONE,
-    day: "numeric",
+    day: "2-digit",
     month: "short",
     year: "numeric",
   });
@@ -275,13 +353,13 @@ function buildDriverTxRows(detail: DriverCashInCashOutDetail): TxRow[] {
       const personal = Number(t.personalExpense ?? 0);
       const breakdownText =
         t.driverBata != null || t.personalExpense != null
-          ? ` (driver bata: ${bata}, personal expense: ${personal}, bulk amount: 0)`
+          ? ` (Trip bata: ₹${bata.toLocaleString("en-IN")}, Reimbursement: ₹${personal.toLocaleString("en-IN")})`
           : "";
       return {
         id: `vehicle-${t._id}`,
         date: t.date,
         amount: Number(t.driverSalary) || 0,
-        type: "Vehicle" as const,
+        type: "Trip Bata" as const,
         flow: "in" as const,
         method: "—",
         notes: [tripLabel, route, `Trip bata${breakdownText}`].filter(Boolean).join(" · "),
@@ -300,10 +378,10 @@ function buildDriverTxRows(detail: DriverCashInCashOutDetail): TxRow[] {
         id: `bulk-trip-${t._id}`,
         date: t.date,
         amount: adv,
-        type: "Bulk" as const,
+        type: "Bulk Duty Advance" as const,
         flow: "in" as const,
         method: "—",
-        notes: [agency, vehicleNum, `Bulk advance (driver bata: 0, personal expense: 0, bulk amount: ${adv})`].filter(Boolean).join(" · "),
+        notes: [agency, vehicleNum, `Bulk duty advance ₹${adv.toLocaleString("en-IN")}`].filter(Boolean).join(" · "),
         sortTime: sortTime(t.date, t._id),
         tripDetail: {
           kind: "bulk" as const,
@@ -318,7 +396,7 @@ function buildDriverTxRows(detail: DriverCashInCashOutDetail): TxRow[] {
     id: `salary-${r._id}`,
     date: r.date,
     amount: Number(r.amount) || 0,
-    type: "Salary" as const,
+    type: "Salary Paid" as const,
     flow: "out" as const,
     method: "—",
     notes: r.notes || "Salary / bata",
@@ -329,10 +407,10 @@ function buildDriverTxRows(detail: DriverCashInCashOutDetail): TxRow[] {
     id: `adv-${r._id}`,
     date: r.date,
     amount: Number(r.amount) || 0,
-    type: "Advance" as const,
+    type: "Advance Given" as const,
     flow: "out" as const,
     method: "—",
-    notes: r.notes || "Advance",
+    notes: r.notes || "Advance given",
     sortTime: sortTime(r.date, r._id),
   }));
 
@@ -340,7 +418,7 @@ function buildDriverTxRows(detail: DriverCashInCashOutDetail): TxRow[] {
     id: `bulk-${r._id}`,
     date: r.paymentDate,
     amount: Number(r.amount) || 0,
-    type: "Salary" as const,
+    type: "Salary Paid" as const,
     flow: "out" as const,
     method: r.paymentMethod || "—",
     notes: r.notes?.trim() || "Salary",
@@ -1014,13 +1092,16 @@ export function TransactionHistoryPage() {
     );
     const grandTotal = agencyNetGrandTotal(bulk, cashOut, vehicleAgencyCost);
     const received = Number(bulk.received) || 0;
+    const paidOut = Number(cashOut.paid) || 0;
     const remaining = agencyNetRemaining(bulk, cashOut, vehicleAgencyCost);
     return {
       grandTotal,
       received,
+      paidOut,
       remaining,
       bulkTotal,
       ownerProfit: vehicleAgencyCost,
+      vehicleTotal: vehicleAgencyCost,
     };
   }, [agencyDetail]);
 
@@ -1032,13 +1113,17 @@ export function TransactionHistoryPage() {
     const bulkTrips = Number(bulk.fromTrips) || 0;
     const vehicleTrips = Number(bata.fromTrips) || 0;
     const grandTotal = bulkTrips + vehicleTrips;
-    const paid = (Number(bata.paid) || 0) + (Number(bulk.paid) || 0);
+    const salaryPaid = Number(bata.paid) || 0;
+    const advancesPaid = Number(bulk.paid) || 0;
+    const paid = salaryPaid + advancesPaid;
     const driverBata = Number(bata.driverBata) || 0;
     const personalExpenses = Number(bata.personalExpenses) || 0;
     const bulkAmount = bulkTrips;
     return {
       grandTotal,
       paid,
+      salaryPaid,
+      advancesPaid,
       toPay: grandTotal - paid,
       driverBata,
       personalExpenses,
@@ -1431,12 +1516,12 @@ export function TransactionHistoryPage() {
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
                   <div className="rounded-[18px] bg-gradient-to-br from-indigo-900 to-violet-700 px-5 py-[18px] text-white">
                     <span className="block text-[13px] font-bold">
-                      Grand total
+                      Total Billed
                     </span>
                     <small className="text-xs text-white/75">
-                      All time · Bulk {fmtCurrency(agencyCards.bulkTotal)}
-                      {agencyCards.ownerProfit > 0
-                        ? ` · Vehicle agency cost ${fmtCurrency(agencyCards.ownerProfit)}`
+                      Bulk {fmtCurrency(agencyCards.bulkTotal)}
+                      {agencyCards.vehicleTotal > 0
+                        ? ` · Vehicle ${fmtCurrency(agencyCards.vehicleTotal)}`
                         : ""}
                     </small>
                     <b className="mt-2 block text-[28px] font-extrabold tracking-tight">
@@ -1448,7 +1533,9 @@ export function TransactionHistoryPage() {
                       Received
                     </span>
                     <small className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                      All time · Cash in
+                      {agencyCards.paidOut > 0
+                        ? `Paid out ${fmtCurrency(agencyCards.paidOut)}`
+                        : "Money received from agency"}
                     </small>
                     <b className="mt-2 block text-[28px] font-extrabold tracking-tight text-emerald-600 dark:text-[#34d399]">
                       {fmtCurrency(agencyCards.received)}
@@ -1462,10 +1549,12 @@ export function TransactionHistoryPage() {
                   </div>
                   <div className="rounded-[18px] border border-slate-200 bg-[var(--bg-card)] px-5 py-[18px] dark:border-[#252c4d]">
                     <span className="block text-[13px] font-bold text-slate-800 dark:text-[#eef0ff]">
-                      Remaining
+                      {agencyCards.remaining >= 0 ? "Outstanding" : "Credit"}
                     </span>
                     <small className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                      All time · Still to settle (can be negative)
+                      {agencyCards.remaining >= 0
+                        ? "Agency owes you"
+                        : "Credit · you owe agency"}
                     </small>
                     <b className="mt-2 block text-[28px] font-extrabold tracking-tight text-indigo-600 dark:text-[#a5b4fc]">
                       {fmtCardCurrency(agencyCards.remaining)}
@@ -1478,30 +1567,29 @@ export function TransactionHistoryPage() {
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
                   <div className="rounded-[18px] bg-gradient-to-br from-indigo-900 to-violet-700 px-5 py-[18px] text-white">
                     <span className="block text-[13px] font-bold">
-                      Grand total
+                      Total Earned
                     </span>
-                    <small className="text-xs text-white/75">
-                      All time · Bata + bulk advances from trips
-                    </small>
-                    <b className="mt-2 block text-[28px] font-extrabold tracking-tight">
+                    <b className="mt-1.5 mb-2 block text-[28px] font-extrabold tracking-tight">
                       {fmtCurrency(driverCards.grandTotal)}
                     </b>
-                    {(driverCards.driverBata > 0 ||
-                      driverCards.personalExpenses > 0 ||
-                      driverCards.bulkAmount > 0) && (
-                      <span className="mt-1 block text-xs font-medium text-white/90">
-                        (driver bata: {driverCards.driverBata}, personal expense:{" "}
-                        {driverCards.personalExpenses}, bulk amount:{" "}
-                        {driverCards.bulkAmount})
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="inline-flex items-center rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
+                        Trip Bata: {fmtCurrency(driverCards.driverBata)}
                       </span>
-                    )}
+                      <span className="inline-flex items-center rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
+                        Reimbursements: {fmtCurrency(driverCards.personalExpenses)}
+                      </span>
+                      <span className="inline-flex items-center rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
+                        Bulk Duty: {fmtCurrency(driverCards.bulkAmount)}
+                      </span>
+                    </div>
                   </div>
                   <div className="rounded-[18px] border border-slate-200 bg-[var(--bg-card)] px-5 py-[18px] dark:border-[#252c4d]">
                     <span className="block text-[13px] font-bold dark:text-[#eef0ff]">
                       Paid
                     </span>
                     <small className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                      All time · Paid to driver so far
+                      Salary {fmtCurrency(driverCards.salaryPaid)} · Advances {fmtCurrency(driverCards.advancesPaid)}
                     </small>
                     <b className="mt-2 block text-[28px] font-extrabold text-emerald-600 dark:text-[#34d399]">
                       {fmtCurrency(driverCards.paid)}
@@ -1515,23 +1603,14 @@ export function TransactionHistoryPage() {
                   </div>
                   <div className="rounded-[18px] border border-slate-200 bg-[var(--bg-card)] px-5 py-[18px] dark:border-[#252c4d]">
                     <span className="block text-[13px] font-bold dark:text-[#eef0ff]">
-                      To pay
+                      Payable
                     </span>
                     <small className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                      All time · Still owed to driver
+                      You owe driver
                     </small>
                     <b className="mt-2 block text-[28px] font-extrabold text-indigo-600 dark:text-[#a5b4fc]">
                       {fmtCardCurrency(driverCards.toPay)}
                     </b>
-                    {(driverCards.driverBata > 0 ||
-                      driverCards.personalExpenses > 0 ||
-                      driverCards.bulkAmount > 0) && (
-                      <span className="mt-1 block text-xs font-medium text-slate-500 dark:text-[#8d94b8]">
-                        (driver bata: {driverCards.driverBata}, personal expense:{" "}
-                        {driverCards.personalExpenses}, bulk amount:{" "}
-                        {driverCards.bulkAmount})
-                      </span>
-                    )}
                   </div>
                 </div>
               )}
@@ -1660,21 +1739,21 @@ export function TransactionHistoryPage() {
                         className={fieldCls}
                       />
                     </div>
-                    <div className="flex gap-1 rounded-xl border border-slate-200 bg-[var(--bg-card)] p-1 dark:border-[#252c4d]">
+                    <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-[var(--bg-card)] p-1 dark:border-[#252c4d]">
                       {(tab === "drivers"
                         ? ([
                             ["all", "All"],
-                            ["Vehicle", "Vehicle"],
-                            ["Bulk", "Bulk"],
-                            ["Salary", "Salary"],
-                            ["Advance", "Advance"],
+                            ["Trip Bata", "Trip Bata"],
+                            ["Bulk Duty Advance", "Bulk Duty Advance"],
+                            ["Salary Paid", "Salary Paid"],
+                            ["Advance Given", "Advance Given"],
                           ] as const)
                         : ([
                             ["all", "All"],
-                            ["Bulk", "Bulk"],
-                            ["Vehicle", "Vehicle"],
-                            ["Cash in", "Cash in"],
-                            ["Cash out", "Cash out"],
+                            ["Bulk Duty", "Bulk Duty"],
+                            ["Vehicle Trip", "Vehicle Trip"],
+                            ["Payment Received", "Payment Received"],
+                            ["Payout to Agency", "Payout to Agency"],
                           ] as const)
                       ).map(([k, label]) => (
                         <button
@@ -1719,9 +1798,7 @@ export function TransactionHistoryPage() {
                     <table className="w-full min-w-[640px] border-collapse text-sm">
                       <thead>
                         <tr className="bg-[var(--bg-main)] text-left text-xs font-semibold text-slate-500 dark:text-[#8d94b8]">
-                          <th className="px-[18px] py-2.5">Date</th>
-                          <th className="px-[18px] py-2.5">Time</th>
-                          <th className="px-[18px] py-2.5">Month</th>
+                          <th className="px-[18px] py-2.5">Date &amp; Time</th>
                           <th className="px-[18px] py-2.5">Type</th>
                           <th className="px-[18px] py-2.5">Method</th>
                           <th className="px-[18px] py-2.5">Notes</th>
@@ -1734,7 +1811,12 @@ export function TransactionHistoryPage() {
                         {txRows.map((r) => {
                           const isIn = r.flow === "in";
                           const canOpenTripDetail =
-                            (r.type === "Bulk" || r.type === "Vehicle") &&
+                            (r.type === "Bulk" ||
+                              r.type === "Bulk Duty" ||
+                              r.type === "Vehicle" ||
+                              r.type === "Vehicle Trip" ||
+                              r.type === "Trip Bata" ||
+                              r.type === "Bulk Duty Advance") &&
                             Boolean(r.tripDetail);
                           return (
                             <tr
@@ -1748,14 +1830,15 @@ export function TransactionHistoryPage() {
                                 }
                               }}
                             >
-                              <td className="whitespace-nowrap px-[18px] py-3.5 font-medium text-slate-800 dark:text-[#eef0ff]">
-                                {formatDate(r.date)}
-                              </td>
-                              <td className="whitespace-nowrap px-[18px] py-3.5 font-mono tabular-nums text-slate-500 dark:text-[#8d94b8]">
-                                {formatTime(r.date)}
-                              </td>
-                              <td className="whitespace-nowrap px-[18px] py-3.5 text-slate-600 dark:text-[#8d94b8]">
-                                {formatMonth(r.date)}
+                              <td className="whitespace-nowrap px-[18px] py-3.5">
+                                <div className="font-medium text-slate-800 dark:text-[#eef0ff]">
+                                  {formatDate(r.date)}
+                                </div>
+                                {formatTime(r.date) !== "—" && (
+                                  <div className="font-mono text-xs text-slate-400 dark:text-[#8d94b8]">
+                                    {formatTime(r.date)}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-[18px] py-3.5">
                                 <span
@@ -1769,11 +1852,11 @@ export function TransactionHistoryPage() {
                               <td className="px-[18px] py-3.5 capitalize text-slate-600 dark:text-[#8d94b8]">
                                 {String(r.method).replace(/_/g, " ")}
                               </td>
-                              <td className="max-w-[220px] px-[18px] py-3.5 text-slate-500 dark:text-[#8d94b8]">
+                              <td className="max-w-[240px] px-[18px] py-3.5 text-slate-500 dark:text-[#8d94b8]">
                                 {r.notes ? (
                                   <button
                                     type="button"
-                                    title="View full notes"
+                                    title={r.notes}
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setNotesPreview({
@@ -1885,6 +1968,7 @@ function EntityRow({
   remaining?: number | null;
   onClick: () => void;
 }) {
+  const pill = partyListPill(remaining, kind);
   return (
     <button
       type="button"
@@ -1906,15 +1990,11 @@ function EntityRow({
           <span className="block truncate text-sm font-bold text-slate-900 dark:text-[#eef0ff]">
             {name}
           </span>
-          {remaining != null && (
+          {pill && (
             <span
-              className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
-                remaining > 0
-                  ? "bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400"
-                  : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
-              }`}
+              className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${pill.cls}`}
             >
-              {fmtCardCurrency(remaining)}
+              {pill.text}
             </span>
           )}
         </span>

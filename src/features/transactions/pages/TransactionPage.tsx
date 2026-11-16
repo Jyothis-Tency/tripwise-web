@@ -175,6 +175,44 @@ function isoDateOffset(days: number) {
   return addDaysIso(todayIsoInAppTz(), days);
 }
 
+function partyListPill(
+  remaining: number | null | undefined,
+  entityType: "agency" | "driver",
+) {
+  if (remaining == null) return null;
+  const rem = Math.round(Number(remaining) * 100) / 100;
+  if (Math.abs(rem) < 0.01) {
+    return {
+      text: "Settled",
+      cls: "bg-slate-100 text-slate-600 dark:bg-[#1e2638] dark:text-[#8d94b8]",
+    };
+  }
+  if (entityType === "driver") {
+    if (rem > 0) {
+      return {
+        text: `Pay ₹${rem.toLocaleString("en-IN")}`,
+        cls: "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]",
+      };
+    }
+    return {
+      text: `Credit ₹${Math.abs(rem).toLocaleString("en-IN")}`,
+      cls: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400",
+    };
+  } else {
+    // agency
+    if (rem > 0) {
+      return {
+        text: `Due ₹${rem.toLocaleString("en-IN")}`,
+        cls: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+      };
+    }
+    return {
+      text: `Credit ₹${Math.abs(rem).toLocaleString("en-IN")}`,
+      cls: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400",
+    };
+  }
+}
+
 export function TransactionPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -431,9 +469,9 @@ export function TransactionPage() {
       ? cashKind === "cash_in"
         ? "Money received from agency"
         : "Money paid to agency"
-      : cashKind === "cash_in"
-        ? "Advance given to the driver"
-        : "Salary payment to the driver";
+      : cashKind === "cash_out"
+        ? "Salary or bata paid to driver"
+        : "Cash advance given to driver";
 
   const addQuickAmount = (n: number) => {
     const cur = Number(amount) || 0;
@@ -563,9 +601,11 @@ export function TransactionPage() {
                 Transaction
               </h1>
               <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-                {entityType === "driver"
-                  ? "Record salary or advance for a driver."
-                  : "Record cash in or cash out for an agency."}
+                {selected
+                  ? `Record transaction for ${selected.label}.`
+                  : entityType === "driver"
+                    ? "Record salary payment or advance for a driver."
+                    : "Record payment received or payout for an agency."}
               </p>
             </div>
           </div>
@@ -613,8 +653,16 @@ export function TransactionPage() {
                     (driverBreakdown.driverBata > 0 ||
                       driverBreakdown.personalExpenses > 0 ||
                       driverBreakdown.bulkAmount > 0) && (
-                      <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-                        (driver bata: {driverBreakdown.driverBata}, personal expense: {driverBreakdown.personalExpenses}, bulk amount: {driverBreakdown.bulkAmount})
+                      <span className="flex flex-wrap items-center gap-1.5 text-xs font-normal">
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-200">
+                          Trip Bata: {fmtCurrency(driverBreakdown.driverBata)}
+                        </span>
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-200">
+                          Reimbursements: {fmtCurrency(driverBreakdown.personalExpenses)}
+                        </span>
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-200">
+                          Bulk Duty: {fmtCurrency(driverBreakdown.bulkAmount)}
+                        </span>
                       </span>
                     )}
                 </div>
@@ -742,17 +790,17 @@ export function TransactionPage() {
                                       </span>
                                     )}
                                   </div>
-                                  {o.remaining != null && (
-                                    <span
-                                      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
-                                        o.remaining > 0
-                                          ? "bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400"
-                                          : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
-                                      }`}
-                                    >
-                                      ₹{Math.abs(o.remaining).toLocaleString("en-IN")}
-                                    </span>
-                                  )}
+                                  {(() => {
+                                    const pill = partyListPill(o.remaining, entityType);
+                                    if (!pill) return null;
+                                    return (
+                                      <span
+                                        className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${pill.cls}`}
+                                      >
+                                        {pill.text}
+                                      </span>
+                                    );
+                                  })()}
                                 </div>
                                 <p className="truncate font-mono text-xs text-slate-400 dark:text-slate-500">
                                   {o.sub}
@@ -821,7 +869,7 @@ export function TransactionPage() {
 
                   <div>
                     <FieldLabel>
-                      {entityType === "driver" ? "Type" : "Cash flow direction"}
+                      Transaction action
                     </FieldLabel>
                     <div className="grid grid-cols-2 gap-2">
                       {entityType === "agency" ? (
@@ -836,7 +884,7 @@ export function TransactionPage() {
                             }`}
                           >
                             <ArrowDownLeft className="h-4 w-4" />
-                            Cash In
+                            Payment Received
                           </button>
                           <button
                             type="button"
@@ -848,7 +896,7 @@ export function TransactionPage() {
                             }`}
                           >
                             <ArrowUpRight className="h-4 w-4" />
-                            Cash Out
+                            Payout to Agency
                           </button>
                         </>
                       ) : (
@@ -863,7 +911,7 @@ export function TransactionPage() {
                             }`}
                           >
                             <Wallet className="h-4 w-4" />
-                            Salary
+                            Salary Payment
                           </button>
                           <button
                             type="button"
@@ -875,7 +923,7 @@ export function TransactionPage() {
                             }`}
                           >
                             <ArrowDownLeft className="h-4 w-4" />
-                            Advance
+                            Advance Given
                           </button>
                         </>
                       )}
@@ -886,13 +934,13 @@ export function TransactionPage() {
                   </div>
 
                   <div>
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                         Amount (₹)
                       </span>
                       {remaining != null && !balanceLoading && (
                         <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                          Outstanding:{" "}
+                          {entityType === "driver" ? "Payable: " : "Outstanding: "}
                           <strong className="text-slate-700 dark:text-slate-200">
                             {fmtSignedCurrency(remaining)}
                           </strong>
@@ -900,8 +948,16 @@ export function TransactionPage() {
                             (driverBreakdown.driverBata > 0 ||
                               driverBreakdown.personalExpenses > 0 ||
                               driverBreakdown.bulkAmount > 0) && (
-                              <span className="ml-1 text-slate-400 dark:text-slate-500">
-                                (driver bata: {driverBreakdown.driverBata}, personal expense: {driverBreakdown.personalExpenses}, bulk amount: {driverBreakdown.bulkAmount})
+                              <span className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-white/5">
+                                  Trip Bata: {fmtCurrency(driverBreakdown.driverBata)}
+                                </span>
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-white/5">
+                                  Reimbursements: {fmtCurrency(driverBreakdown.personalExpenses)}
+                                </span>
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 dark:bg-white/5">
+                                  Bulk Duty: {fmtCurrency(driverBreakdown.bulkAmount)}
+                                </span>
                               </span>
                             )}
                         </span>

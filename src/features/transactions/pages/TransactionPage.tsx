@@ -237,21 +237,21 @@ export function TransactionPage() {
       if (hasAg) {
         opts.push({
           value: "agency_payment" as Purpose,
-          label: "Agency Payment",
-          desc: "Money received from agency against billed trips",
+          label: "Money from Agency",
+          desc: "Payment received against billed trips / duties",
         });
       }
       if (hasDr) {
         opts.push({
           value: "advance_returned" as Purpose,
-          label: "Advance Returned",
-          desc: "Cash advance returned by driver to owner",
+          label: "Advance returned by Driver",
+          desc: "Refund / return of excess cash advance",
         });
       }
       opts.push({
         value: "other" as Purpose,
-        label: "Other Received",
-        desc: "Other money received from party",
+        label: "Other Money Received",
+        desc: "Other money received into books",
       });
       return opts;
     } else {
@@ -259,26 +259,26 @@ export function TransactionPage() {
       if (hasDr) {
         opts.push({
           value: "salary" as Purpose,
-          label: "Salary Payment",
-          desc: "Salary or bata paid to driver",
+          label: "Salary / Bata for Driver",
+          desc: "Salary or trip bata paid to driver",
         });
         opts.push({
           value: "advance_given" as Purpose,
-          label: "Advance Given",
+          label: "Advance for Driver",
           desc: "Cash advance given to driver ahead of earnings",
         });
       }
       if (hasAg) {
         opts.push({
           value: "agency_payout" as Purpose,
-          label: "Payout to Agency",
-          desc: "Money paid out to agency",
+          label: "Money given to Agency",
+          desc: "Profit payout or refund given to agency",
         });
       }
       opts.push({
         value: "other" as Purpose,
-        label: "Other Payout",
-        desc: "Other payout made to party",
+        label: "Other Payout Made",
+        desc: "Other money paid out of books",
       });
       return opts;
     }
@@ -414,7 +414,7 @@ export function TransactionPage() {
                         ["all", "All"],
                         ["agency", "Agencies"],
                         ["driver", "Drivers"],
-                        ["both", "Both"],
+                        ["both", "Agency-Driver"],
                       ] as const
                     ).map(([k, label]) => (
                       <button
@@ -525,41 +525,55 @@ export function TransactionPage() {
                     </p>
                   </div>
 
-                  {/* Direction Buttons (Section 6.3 Step 1) */}
+                  {/* Direction Buttons (Credit / Debit) */}
                   <div>
-                    <FieldLabel>Direction</FieldLabel>
-                    <div className="grid grid-cols-2 gap-2">
+                    <FieldLabel>Transaction Flow (Credit / Debit)</FieldLabel>
+                    <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
                         onClick={() => handleDirectionChange("in")}
-                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-bold transition ${
+                        className={`flex items-center justify-center gap-2.5 rounded-xl border px-3 py-3 text-left transition ${
                           direction === "in"
-                            ? "border-emerald-500/80 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400"
+                            ? "border-emerald-500/80 bg-emerald-50 text-emerald-700 shadow-xs dark:bg-emerald-950/30 dark:text-emerald-400"
                             : "border-slate-200 bg-[var(--bg-elevated)] text-slate-500 hover:border-emerald-500/40 hover:text-emerald-600 dark:border-[#1e2638] dark:text-slate-400"
                         }`}
                       >
-                        <ArrowDownLeft className="h-4 w-4" />
-                        Received from party
+                        <ArrowDownLeft className="h-4 w-4 shrink-0" />
+                        <div>
+                          <div className="text-sm font-bold leading-tight">
+                            Credit / Money In
+                          </div>
+                          <div className="text-[11px] font-normal opacity-80">
+                            Received from entity
+                          </div>
+                        </div>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleDirectionChange("out")}
-                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-bold transition ${
+                        className={`flex items-center justify-center gap-2.5 rounded-xl border px-3 py-3 text-left transition ${
                           direction === "out"
-                            ? "border-indigo-500/80 bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]"
+                            ? "border-indigo-500/80 bg-indigo-50 text-indigo-700 shadow-xs dark:bg-[#242a57] dark:text-[#a5b4fc]"
                             : "border-slate-200 bg-[var(--bg-elevated)] text-slate-500 hover:border-indigo-500/40 hover:text-indigo-600 dark:border-[#1e2638] dark:text-slate-400"
                         }`}
                       >
-                        <ArrowUpRight className="h-4 w-4" />
-                        Paid to party
+                        <ArrowUpRight className="h-4 w-4 shrink-0" />
+                        <div>
+                          <div className="text-sm font-bold leading-tight">
+                            Debit / Money Out
+                          </div>
+                          <div className="text-[11px] font-normal opacity-80">
+                            Paid to entity
+                          </div>
+                        </div>
                       </button>
                     </div>
                   </div>
 
-                  {/* Purpose Dropdown (Section 6.3 Step 2) */}
+                  {/* Purpose Dropdown */}
                   <div>
-                    <FieldLabel>Transaction Purpose</FieldLabel>
+                    <FieldLabel>Transaction Reason / Category</FieldLabel>
                     <select
                       value={purpose}
                       onChange={(e) => setPurpose(e.target.value as Purpose)}

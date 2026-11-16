@@ -515,7 +515,7 @@ export function TransactionHistoryPage() {
                   ["all", "All"],
                   ["agency", "Agencies"],
                   ["driver", "Drivers"],
-                  ["both", "Both"],
+                  ["both", "Agency-Driver"],
                 ] as const
               ).map(([k, label]) => (
                 <button
@@ -728,42 +728,36 @@ export function TransactionHistoryPage() {
               {/* KPI Cards (Section 6.2) */}
               <div className="grid shrink-0 grid-cols-1 gap-3 p-4 sm:grid-cols-3">
                 {roleViewTab === "all" && isDualRole ? (
-                  // All activity view
+                  // All activity view (Agency-Driver)
                   <>
                     <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Total Billed
+                        Total Business (Accrued)
                       </span>
                       <div className="mt-1 text-xl font-black text-slate-900 dark:text-white">
-                        {fmtCurrency(ledger?.totals.billed || 0)}
+                        {fmtCurrency(
+                          (ledger?.totals.billed || 0) + (ledger?.totals.earned || 0),
+                        )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        Agency work: Bulk {fmtCurrency(ledger?.totals.agency.billed || 0)}
+                        Billed {fmtCurrency(ledger?.totals.billed || 0)} · Earned{" "}
+                        {fmtCurrency(ledger?.totals.earned || 0)}
                       </p>
                     </div>
 
                     <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Total Earned
+                        Total Settled (Cash In/Out)
                       </span>
                       <div className="mt-1 text-xl font-black text-slate-900 dark:text-white">
-                        {fmtCurrency(ledger?.totals.earned || 0)}
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                          Trip Bata {fmtCurrency(ledger?.totals.driver.tripBata || 0)}
-                        </span>
-                        {(ledger?.totals.driver.reimbursements || 0) > 0 && (
-                          <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
-                            Reimb. {fmtCurrency(ledger?.totals.driver.reimbursements || 0)}
-                          </span>
-                        )}
-                        {(ledger?.totals.driver.bulkDutyBata || 0) > 0 && (
-                          <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                            Bulk {fmtCurrency(ledger?.totals.driver.bulkDutyBata || 0)}
-                          </span>
+                        {fmtCurrency(
+                          (ledger?.totals.received || 0) + (ledger?.totals.paidOut || 0),
                         )}
                       </div>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
+                        Received {fmtCurrency(ledger?.totals.received || 0)} · Paid{" "}
+                        {fmtCurrency(ledger?.totals.paidOut || 0)}
+                      </p>
                     </div>
 
                     <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
@@ -787,9 +781,6 @@ export function TransactionHistoryPage() {
                           : (ledger?.net.amount || 0) < -0.01
                             ? "You owe party"
                             : "Settled"}
-                        {" · "}
-                        Recd {fmtCurrency(ledger?.totals.received || 0)} · Paid{" "}
-                        {fmtCurrency(ledger?.totals.paidOut || 0)}
                       </p>
                     </div>
                   </>

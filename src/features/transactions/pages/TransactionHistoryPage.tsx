@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowDown,
@@ -389,19 +389,23 @@ export function TransactionHistoryPage() {
     return false;
   }, [selectedParty, ledger]);
 
-  // If selecting a party with single role, ensure roleViewTab matches
+  // When switching people or on initial party selection, reset to appropriate default view (dual-role defaults to "Everything")
+  const prevPartyIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!selectedParty) return;
-    const hasAg = selectedParty.roles.includes("agency");
-    const hasDr = selectedParty.roles.includes("driver");
-    if (hasAg && !hasDr && roleViewTab !== "agency") {
-      setRoleViewTab("agency");
-    } else if (hasDr && !hasAg && roleViewTab !== "driver") {
-      setRoleViewTab("driver");
-    } else if (hasAg && hasDr && !["all", "agency", "driver"].includes(roleViewTab)) {
-      setRoleViewTab("all");
+    if (prevPartyIdRef.current !== selectedPartyId) {
+      prevPartyIdRef.current = selectedPartyId;
+      const hasAg = selectedParty.roles.includes("agency");
+      const hasDr = selectedParty.roles.includes("driver");
+      if (hasAg && hasDr) {
+        setRoleViewTab("all");
+      } else if (hasAg) {
+        setRoleViewTab("agency");
+      } else if (hasDr) {
+        setRoleViewTab("driver");
+      }
     }
-  }, [selectedParty, roleViewTab]);
+  }, [selectedPartyId, selectedParty]);
 
   // Left List Aggregates
   const { toGetTotal, toGetCount, toGiveTotal, toGiveCount } = useMemo(() => {

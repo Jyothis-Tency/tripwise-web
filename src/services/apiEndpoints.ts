@@ -146,4 +146,11 @@ export const ApiEndpoints = {
   tripsWithExpenses: '/owners/trips/expenses',
   tripExpenses: (tripId: string) => `/owners/trips/${tripId}/expenses`,
   tripExpenseById: (tripId: string, expenseId: string) => `/owners/trips/${tripId}/expenses/${expenseId}`,
+
+  // PARTIES (Single-Account Khata)
+  parties: '/owners/parties',
+  partyLedger: (partyId: string) => `/owners/parties/${partyId}/ledger`,
+  partyPayments: (partyId: string) => `/owners/parties/${partyId}/payments`,
+  partyLink: '/owners/parties/link',
+  partyDuplicates: '/owners/parties/duplicates',
 };

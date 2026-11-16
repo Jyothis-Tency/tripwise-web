@@ -70,6 +70,25 @@ export interface PartyLedgerRow {
   };
 }
 
+export interface HeroBreakdownItem {
+  label: string;
+  amount: number;
+  sign?: '+' | '−';
+}
+
+export interface HeroSummary {
+  billed: number;
+  earned: number;
+  moneyReceived: number;
+  moneyGiven: number;
+  net: number;
+  direction: 'party_owes_owner' | 'owner_owes_party' | 'settled';
+  sentence: string;
+  pillText: string;
+  pillCls: string;
+  breakdown: HeroBreakdownItem[];
+}
+
 export interface PartyLedgerResponse {
   party: {
     id: string;
@@ -79,6 +98,8 @@ export interface PartyLedgerResponse {
     agencyId: string | null;
     driverId: string | null;
   };
+  hero?: HeroSummary;
+  summary?: any;
   totals: {
     billed: number;
     earned: number;
@@ -92,9 +113,11 @@ export interface PartyLedgerResponse {
     };
     driver: {
       earned: number;
+      bata?: number;
       tripBata: number;
       bulkDutyBata: number;
       reimbursements: number;
+      driverExpenses?: number;
       salaryPaid: number;
       advancesGiven: number;
       advancesReturned: number;

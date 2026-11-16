@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  Car,
+  ChevronDown,
+  ChevronRight,
   Loader2,
   Plus,
-  RefreshCw,
   Search,
-  Settings2,
   X,
-  Users,
 } from "lucide-react";
 import {
   fetchParties,
@@ -19,11 +21,15 @@ import {
 } from "../api";
 import { AgencyTxTripDetailModal } from "../components/AgencyTxTripDetailModal";
 import type { AgencyTxTripDetail } from "../agencyTxRows";
-import { DatePicker } from "../../../components/ui/DatePicker";
 import { todayIsoInAppTz } from "../../../lib/datePickerUtils";
 import { APP_TIMEZONE } from "../../../lib/timePickerUtils";
+import {
+  formatPaymentMethod,
+  formatRupees,
+  useLabels,
+} from "../labels.en";
 
-type PartyFilterTab = "all" | "agency" | "driver" | "both";
+type PartyFilterTab = "all" | "agency" | "driver";
 type RoleViewTab = "all" | "agency" | "driver";
 type SortDir = "desc" | "asc";
 
@@ -37,15 +43,11 @@ const AVATAR_COLORS = [
   "#db2777",
 ];
 
-function fmtCurrency(n: number) {
-  return `₹${Math.abs(n).toLocaleString("en-IN", {
-    maximumFractionDigits: 2,
-  })}`;
-}
-
-function fmtCardCurrency(n: number) {
-  if (n < 0) return `−${fmtCurrency(n)}`;
-  return fmtCurrency(n);
+function isDateOnlyString(raw: string) {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(raw) ||
+    /^\d{1,2}[-/]\d{1,2}[-/]\d{4}$/.test(raw)
+  );
 }
 
 function parseSafeDate(date: string | null | undefined): Date | null {
@@ -75,13 +77,6 @@ function parseSafeDate(date: string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function isDateOnlyString(raw: string) {
-  return (
-    /^\d{4}-\d{2}-\d{2}$/.test(raw) ||
-    /^\d{1,2}[-/]\d{1,2}[-/]\d{4}$/.test(raw)
-  );
-}
-
 function formatDate(d?: string | null) {
   if (!d) return "—";
   const raw = String(d).trim();
@@ -92,7 +87,6 @@ function formatDate(d?: string | null) {
     return x.toLocaleDateString("en-IN", {
       day: "2-digit",
       month: "short",
-      year: "numeric",
     });
   }
   const x = new Date(raw);
@@ -100,7 +94,6 @@ function formatDate(d?: string | null) {
   return x.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
-    year: "numeric",
     timeZone: APP_TIMEZONE,
   });
 }
@@ -132,7 +125,7 @@ function monthOptions() {
     }
     const value = `${year}-${String(month).padStart(2, "0")}`;
     const label = new Date(year, month - 1, 1).toLocaleString("en-IN", {
-      month: "long",
+      month: "short",
       year: "numeric",
     });
     opts.push({ value, label });
@@ -156,82 +149,136 @@ function avatarColor(index: number) {
   return AVATAR_COLORS[Math.abs(index) % AVATAR_COLORS.length];
 }
 
-function txTypeBadgeClass(type: string): string {
-  switch (type) {
-    case "Bulk Duty":
-      return "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]";
-    case "Vehicle Trip":
-    case "Trip Bata":
-      return "bg-sky-50 text-sky-700 dark:bg-[#0c2a3a] dark:text-[#7dd3fc]";
-    case "Payment Received":
-    case "Salary Paid":
-      return "bg-emerald-50 text-emerald-700 dark:bg-[#0d3325] dark:text-[#34d399]";
-    case "Advance Given":
-    case "Payout to Agency":
-      return "bg-amber-50 text-amber-800 dark:bg-[#3d2e12] dark:text-[#fcd34d]";
-    case "Advance Returned":
-      return "bg-teal-50 text-teal-800 dark:bg-[#13352c] dark:text-[#5eead4]";
-    case "Bulk Duty Advance":
-    case "Bulk Duty Bata":
-      return "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]";
-    case "Reimbursement":
-      return "bg-purple-50 text-purple-700 dark:bg-[#2b1b4d] dark:text-[#d8b4fe]";
-    default:
-      return "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
-  }
+interface WhatHappenedInfo {
+  icon: "car" | "down" | "up";
+  title: string;
+  route?: string;
+  subtitle?: string;
+  amountColor: string;
 }
 
-function NotesPreviewDialog({
-  title,
-  body,
-  onClose,
-}: {
-  title: string;
-  body: string;
-  onClose: () => void;
-}) {
-  return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-    >
-      <div
-        className="max-h-[80vh] w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-xl dark:border-[#252c4d]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-[#252c4d]">
-          <h3 className="text-sm font-bold text-slate-800 dark:text-[#eef0ff]">
-            {title}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-[#252c4d]"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="max-h-[60vh] overflow-y-auto p-4 text-sm whitespace-pre-wrap text-slate-700 dark:text-[#c8cce8]">
-          {body}
-        </div>
-      </div>
-    </div>
-  );
+function parseWhatHappened(r: PartyLedgerRow): WhatHappenedInfo {
+  // 1. Payment received (cash in)
+  if (r.purpose === "agency_payment" || r.purpose === "advance_returned") {
+    return {
+      icon: "down",
+      title: `Money received · ${formatPaymentMethod(r.method)}`,
+      subtitle: r.notes && !r.notes.toLowerCase().includes("payment received") ? r.notes : undefined,
+      amountColor: "text-indigo-600 dark:text-indigo-400",
+    };
+  }
+
+  // 2. Money given out
+  if (r.purpose === "agency_payout") {
+    return {
+      icon: "up",
+      title: `Money given to agency · ${formatPaymentMethod(r.method)}`,
+      subtitle: r.notes && !r.notes.toLowerCase().includes("payout") ? r.notes : undefined,
+      amountColor: "text-amber-600 dark:text-amber-400",
+    };
+  }
+  if (r.purpose === "salary") {
+    return {
+      icon: "up",
+      title: `Salary / bata paid · ${formatPaymentMethod(r.method)}`,
+      subtitle: r.notes && !r.notes.toLowerCase().includes("salary") ? r.notes : undefined,
+      amountColor: "text-amber-600 dark:text-amber-400",
+    };
+  }
+  if (r.purpose === "advance_given") {
+    return {
+      icon: "up",
+      title: `Advance given · ${formatPaymentMethod(r.method)}`,
+      subtitle: r.notes && !r.notes.toLowerCase().includes("advance given") ? r.notes : undefined,
+      amountColor: "text-amber-600 dark:text-amber-400",
+    };
+  }
+
+  // 3. Agency Bill
+  if (r.role === "agency") {
+    const routeMatch = r.notes.match(/·\s*([^·]+→[^·]+)/);
+    const route = routeMatch ? routeMatch[1].trim() : undefined;
+    return {
+      icon: "car",
+      title: route ? `Bill · ${route}` : r.type === "Bulk duty" ? "Bulk duty bill" : "Vehicle trip bill",
+      route,
+      subtitle: r.notes,
+      amountColor: "text-amber-600 dark:text-amber-400",
+    };
+  }
+
+  // 4. Driver Earned
+  if (r.role === "driver") {
+    const routeMatch = r.notes.match(/·\s*([^·]+→[^·]+)/);
+    const route = routeMatch ? routeMatch[1].trim() : undefined;
+    const bata = (r as any).bata;
+    const expenses = (r as any).driverExpenses;
+    let subtitle: string | undefined = undefined;
+    if (bata != null && expenses != null && expenses > 0) {
+      subtitle = `Bata ${formatRupees(bata)} + Driver's own expenses ${formatRupees(expenses)}`;
+    } else if (bata != null) {
+      subtitle = `Bata ${formatRupees(bata)}`;
+    }
+
+    return {
+      icon: "car",
+      title: route ? `Driver earned · ${route}` : "Driver earned",
+      route,
+      subtitle,
+      amountColor: "text-indigo-600 dark:text-indigo-400",
+    };
+  }
+
+  return {
+    icon: r.direction === "in" ? "down" : "up",
+    title: r.type || "Transaction",
+    subtitle: r.notes,
+    amountColor: "text-slate-800 dark:text-white",
+  };
+}
+
+function getRowBalanceText(runningBalance: number, viewRole: RoleViewTab): { text: string; cls: string } {
+  if (viewRole === "agency") {
+    if (runningBalance > 0.01) {
+      return { text: `To get ${formatRupees(runningBalance)}`, cls: "text-amber-700 dark:text-amber-400" };
+    }
+    if (runningBalance < -0.01) {
+      return { text: `Extra paid ${formatRupees(Math.abs(runningBalance))}`, cls: "text-rose-600 dark:text-rose-400" };
+    }
+    return { text: "No balance", cls: "text-slate-500 dark:text-slate-400" };
+  }
+
+  if (viewRole === "driver") {
+    if (runningBalance > 0.01) {
+      return { text: `To give ${formatRupees(runningBalance)}`, cls: "text-indigo-600 dark:text-indigo-400" };
+    }
+    if (runningBalance < -0.01) {
+      return { text: `To get ${formatRupees(Math.abs(runningBalance))}`, cls: "text-amber-700 dark:text-amber-400" };
+    }
+    return { text: "No balance", cls: "text-slate-500 dark:text-slate-400" };
+  }
+
+  // 'all' view
+  if (runningBalance > 0.01) {
+    return { text: `To get ${formatRupees(runningBalance)}`, cls: "text-amber-700 dark:text-amber-400" };
+  }
+  if (runningBalance < -0.01) {
+    return { text: `To give ${formatRupees(Math.abs(runningBalance))}`, cls: "text-indigo-600 dark:text-indigo-400" };
+  }
+  return { text: "No balance", cls: "text-slate-500 dark:text-slate-400" };
 }
 
 export function TransactionHistoryPage() {
+  const labels = useLabels();
   const [searchParams] = useSearchParams();
 
   const [parties, setParties] = useState<PartyItem[]>([]);
   const [listLoading, setListLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [, setError] = useState<string | null>(null);
 
   // Left pane filters
   const [filterTab, setFilterTab] = useState<PartyFilterTab>("all");
-  const [outstandingOnly, setOutstandingOnly] = useState(false);
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [listSearch, setListSearch] = useState("");
 
   // Selected party
@@ -243,61 +290,48 @@ export function TransactionHistoryPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailMonth, setDetailMonth] = useState("all_time");
 
-  // Table filters & controls
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  // Table controls
   const [tableSearch, setTableSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState("all");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // Modals
-  const [notesPreview, setNotesPreview] = useState<{
-    title: string;
-    body: string;
-  } | null>(null);
+  // Hero "How is this calculated?" expanded state
+  const [calculatedOpen, setCalculatedOpen] = useState(false);
+
+  // Row Details Drawer state
+  const [drawerRow, setDrawerRow] = useState<PartyLedgerRow | null>(null);
+
+  // Trip detail modal
   const [tripDetailOpen, setTripDetailOpen] = useState<AgencyTxTripDetail | null>(null);
 
   // Load parties list
   const loadPartiesList = useCallback(async () => {
     setListLoading(true);
-    setError(null);
     try {
       const data = await fetchParties({
-        search: listSearch,
+        search: listSearch || undefined,
         role: filterTab === "all" ? undefined : filterTab,
-        outstandingOnly,
+        outstandingOnly: pendingOnly || undefined,
       });
       setParties(data);
 
-      // Auto-select based on searchParams if available
-      const entityParam = searchParams.get("entity");
-      const idParam = searchParams.get("id");
-      const partyIdParam = searchParams.get("partyId");
-
-      if (partyIdParam) {
-        setSelectedPartyId(partyIdParam);
-      } else if (idParam) {
+      const requestedPartyId = searchParams.get("partyId");
+      if (requestedPartyId && !selectedPartyId) {
         const found = data.find(
           (p) =>
-            p.id === idParam ||
-            p.partyId === idParam ||
-            (entityParam === "agency" && p.agencyId === idParam) ||
-            (entityParam === "driver" && p.driverId === idParam) ||
-            p.id === `${entityParam}-${idParam}`,
+            p.id === requestedPartyId ||
+            p.agencyId === requestedPartyId ||
+            p.driverId === requestedPartyId,
         );
         if (found) setSelectedPartyId(found.id);
-        else if (data.length > 0 && !selectedPartyId) setSelectedPartyId(data[0].id);
-      } else if (data.length > 0 && !selectedPartyId) {
+      } else if (!selectedPartyId && data.length > 0 && window.innerWidth >= 768) {
         setSelectedPartyId(data[0].id);
       }
-    } catch {
-      setParties([]);
-      setError("Failed to load parties.");
+    } catch (err: any) {
+      setError(err?.response?.data?.message || "Failed to load people list.");
     } finally {
       setListLoading(false);
     }
-  }, [filterTab, outstandingOnly, listSearch, searchParams, selectedPartyId]);
+  }, [filterTab, pendingOnly, listSearch, searchParams, selectedPartyId]);
 
   useEffect(() => {
     loadPartiesList();
@@ -323,7 +357,7 @@ export function TransactionHistoryPage() {
       .catch((err) => {
         if (!cancelled) {
           setLedger(null);
-          setError(err?.response?.data?.message || "Failed to load party ledger.");
+          setError(err?.response?.data?.message || "Failed to load account.");
         }
       })
       .finally(() => {
@@ -364,40 +398,41 @@ export function TransactionHistoryPage() {
       setRoleViewTab("agency");
     } else if (hasDr && !hasAg && roleViewTab !== "driver") {
       setRoleViewTab("driver");
+    } else if (hasAg && hasDr && !["all", "agency", "driver"].includes(roleViewTab)) {
+      setRoleViewTab("all");
     }
   }, [selectedParty, roleViewTab]);
+
+  // Left List Aggregates
+  const { toGetTotal, toGetCount, toGiveTotal, toGiveCount } = useMemo(() => {
+    let toGetSum = 0;
+    let toGetC = 0;
+    let toGiveSum = 0;
+    let toGiveC = 0;
+
+    for (const p of parties) {
+      const net = p.balance?.netBalance || 0;
+      if (net > 0.01) {
+        toGetSum += net;
+        toGetC++;
+      } else if (net < -0.01) {
+        toGiveSum += Math.abs(net);
+        toGiveC++;
+      }
+    }
+
+    return {
+      toGetTotal: toGetSum,
+      toGetCount: toGetC,
+      toGiveTotal: toGiveSum,
+      toGiveCount: toGiveC,
+    };
+  }, [parties]);
 
   // Table filtering and search
   const filteredRows = useMemo(() => {
     if (!ledger?.rows) return [];
     let rows = [...ledger.rows];
-
-    // Table date range
-    if (dateFrom || dateTo) {
-      rows = rows.filter((r) => {
-        if (!r.date) return false;
-        const d = parseSafeDate(r.date);
-        if (!d) return false;
-        const t = d.getTime();
-        if (dateFrom) {
-          const from = parseSafeDate(dateFrom);
-          if (from && t < from.getTime()) return false;
-        }
-        if (dateTo) {
-          const to = parseSafeDate(dateTo);
-          if (to) {
-            to.setHours(23, 59, 59, 999);
-            if (t > to.getTime()) return false;
-          }
-        }
-        return true;
-      });
-    }
-
-    // Type filter
-    if (typeFilter !== "all") {
-      rows = rows.filter((r) => r.type === typeFilter);
-    }
 
     // Search input
     if (tableSearch.trim()) {
@@ -416,509 +451,470 @@ export function TransactionHistoryPage() {
       });
     }
 
-    // Sort order
+    // Sort order (server sends newest first by default)
     if (sortDir === "asc") {
       rows.reverse();
     }
 
     return rows;
-  }, [ledger, dateFrom, dateTo, typeFilter, tableSearch, sortDir]);
-
-  const filterBadgeCount =
-    (detailMonth !== "all_time" ? 1 : 0) +
-    (dateFrom || dateTo ? 1 : 0) +
-    (typeFilter !== "all" ? 1 : 0);
-
-  const clearFilters = () => {
-    setDateFrom("");
-    setDateTo("");
-    setTableSearch("");
-    setTypeFilter("all");
-    setDetailMonth("all_time");
-    setSortDir("desc");
-  };
+  }, [ledger, tableSearch, sortDir]);
 
   const handleRowClick = (row: PartyLedgerRow) => {
-    if (row.refs?.tripId) {
-      setTripDetailOpen({ kind: "vehicle", tripId: row.refs.tripId });
-    } else if (row.refs?.agencyTripId) {
+    setDrawerRow(row);
+  };
+
+  const handleOpenTripFromDrawer = () => {
+    if (!drawerRow) return;
+    if (drawerRow.refs?.tripId) {
+      setTripDetailOpen({ kind: "vehicle", tripId: drawerRow.refs.tripId });
+    } else if (drawerRow.refs?.agencyTripId) {
       setTripDetailOpen({
         kind: "bulk",
-        tripIds: [row.refs.agencyTripId],
+        tripIds: [drawerRow.refs.agencyTripId],
         agencyId: ledger?.party.agencyId || undefined,
         agencyName: ledger?.party.displayName,
       });
     }
   };
 
+  // Hero Card Data
+  const heroData = useMemo(() => {
+    const personName = ledger?.party.displayName || selectedParty?.name || "Person";
+    const net = ledger?.summary?.netBalance ?? selectedParty?.balance.netBalance ?? 0;
+    const agOutstanding = ledger?.summary?.agencyOutstanding ?? selectedParty?.balance.agencyOutstanding ?? 0;
+    const drPayable = ledger?.summary?.driverPayable ?? selectedParty?.balance.driverPayable ?? 0;
+
+    if (roleViewTab === "agency") {
+      const amount = Math.abs(agOutstanding);
+      const isOwes = agOutstanding > 0.01;
+      const isExtra = agOutstanding < -0.01;
+      const sentence = isOwes
+        ? `${personName} will give you`
+        : isExtra
+          ? `${personName} paid extra`
+          : labels.noBalance;
+      const pillText = isOwes ? `To get ${formatRupees(amount)}` : isExtra ? `Extra paid ${formatRupees(amount)}` : labels.noBalance;
+      const pillCls = isOwes ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : isExtra ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+
+      const breakdown = [
+        { label: "Bills for trips he booked", amount: ledger?.summary?.agencyBilled || 0, sign: "+" },
+        { label: "Money he gave you", amount: ledger?.summary?.agencyReceived || 0, sign: "−" },
+        ...((ledger?.summary?.agencyPayouts || 0) > 0 ? [{ label: "Money you gave him", amount: ledger?.summary?.agencyPayouts || 0, sign: "+" }] : []),
+      ];
+
+      return {
+        sentence,
+        amount,
+        pillText,
+        pillCls,
+        breakdown,
+        finalLabel: isOwes ? `${personName} will give you` : isExtra ? "You will return / adjust" : labels.noBalance,
+      };
+    }
+
+    if (roleViewTab === "driver") {
+      const amount = Math.abs(drPayable);
+      const isOwes = drPayable > 0.01;
+      const isDriverOwes = drPayable < -0.01;
+      const sentence = isOwes
+        ? `You will give ${personName}`
+        : isDriverOwes
+          ? `${personName} owes you advance`
+          : labels.noBalance;
+      const pillText = isOwes ? `To give ${formatRupees(amount)}` : isDriverOwes ? `To get ${formatRupees(amount)}` : labels.noBalance;
+      const pillCls = isOwes ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : isDriverOwes ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+
+      const breakdown = [
+        { label: "Driver earned (trips he drove)", amount: ledger?.summary?.driverEarned || 0, sign: "+" },
+        { label: "Salary / bata paid", amount: ledger?.summary?.salaryPaid || 0, sign: "−" },
+        ...((ledger?.summary?.advancesPaid || 0) > 0 ? [{ label: "Advance given", amount: ledger?.summary?.advancesPaid || 0, sign: "−" }] : []),
+      ];
+
+      return {
+        sentence,
+        amount,
+        pillText,
+        pillCls,
+        breakdown,
+        finalLabel: isOwes ? `You will give ${personName}` : isDriverOwes ? `${personName} will give you` : labels.noBalance,
+      };
+    }
+
+    // Role view 'all' (Everything)
+    const amount = Math.abs(net);
+    const isPartyOwes = net > 0.01;
+    const isOwnerOwes = net < -0.01;
+    const sentence = isPartyOwes
+      ? `${personName} will give you`
+      : isOwnerOwes
+        ? `You will give ${personName}`
+        : labels.noBalance;
+    const pillText = isPartyOwes ? `To get ${formatRupees(amount)}` : isOwnerOwes ? `To give ${formatRupees(amount)}` : labels.noBalance;
+    const pillCls = isPartyOwes ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : isOwnerOwes ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+
+    let breakdown = ledger?.hero?.breakdown || [];
+    if (breakdown.length === 0) {
+      if (isDualRole) {
+        breakdown = [
+          { label: "Bills for trips he booked", amount: ledger?.summary?.agencyBilled || 0, sign: "+" },
+          { label: "Driver earned (trips he drove)", amount: ledger?.summary?.driverEarned || 0, sign: "−" },
+          { label: "Money he gave you", amount: ledger?.summary?.agencyReceived || 0, sign: "−" },
+          { label: "Money you gave him", amount: ledger?.summary?.driverPaid || 0, sign: "+" },
+        ];
+      } else if (selectedParty?.roles.includes("agency")) {
+        breakdown = [
+          { label: "Total bills", amount: ledger?.summary?.agencyBilled || 0, sign: "+" },
+          { label: "Money received", amount: ledger?.summary?.agencyReceived || 0, sign: "−" },
+        ];
+      } else {
+        breakdown = [
+          { label: "Driver earned", amount: ledger?.summary?.driverEarned || 0, sign: "+" },
+          { label: "Salary / bata paid", amount: ledger?.summary?.salaryPaid || 0, sign: "−" },
+        ];
+      }
+    }
+
+    return {
+      sentence,
+      amount,
+      pillText,
+      pillCls,
+      breakdown,
+      finalLabel: isPartyOwes ? `${personName} will give you` : isOwnerOwes ? `You will give ${personName}` : labels.noBalance,
+    };
+  }, [ledger, selectedParty, roleViewTab, isDualRole, labels.noBalance]);
+
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-main)]">
-      {/* Top bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[var(--bg-card)] px-4 py-3.5 sm:px-7 dark:border-[#252c4d]">
-        <div className="min-w-0">
-          <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-[#eef0ff]">
-            Party Transaction History
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-[#8d94b8]">
-            Unified single-account khata for agencies and drivers
-          </p>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <Link
-            to={
-              selectedParty
-                ? `/transaction?partyId=${selectedParty.id}`
-                : "/transaction"
-            }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_16px_-6px_#4f46e5] transition hover:-translate-y-px"
-          >
-            <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">New transaction</span>
-            <span className="sm:hidden">New</span>
-          </Link>
-          <button
-            type="button"
-            onClick={loadPartiesList}
-            aria-label="Refresh"
-            className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-slate-200 bg-[var(--bg-card)] text-slate-600 transition hover:bg-indigo-50 dark:border-[#252c4d] dark:text-[#8d94b8] dark:hover:bg-[#242a57]"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
-
-      {error && (
-        <div className="flex items-center justify-between gap-3 border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-          <span className="min-w-0 flex-1">{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="shrink-0 rounded-md px-2 py-0.5 font-bold hover:bg-rose-100 dark:hover:bg-rose-500/20"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      <div className="flex min-h-0 flex-1 gap-0 p-0 sm:gap-5 sm:p-5">
-        {/* Left Party List Pane */}
-        <section
-          className={`flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-slate-200 bg-[var(--bg-card)] sm:w-[320px] sm:rounded-2xl sm:border lg:w-[340px] dark:border-[#252c4d] ${
-            selectedPartyId ? "hidden sm:flex" : "flex"
-          }`}
-        >
-          <div className="shrink-0 space-y-3 border-b border-slate-100 p-3.5 dark:border-[#252c4d]">
-            {/* Filter Tabs */}
-            <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--bg-main)] p-1 text-center">
-              {(
-                [
-                  ["all", "All"],
-                  ["agency", "Agencies"],
-                  ["driver", "Drivers"],
-                  ["both", "Agency-Driver"],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setFilterTab(k)}
-                  className={`rounded-[9px] py-1.5 text-xs font-bold transition ${
-                    filterTab === k
-                      ? "bg-[var(--bg-card)] text-indigo-600 shadow-sm dark:text-[#a5b4fc]"
-                      : "text-slate-500 hover:text-slate-800 dark:text-[#8d94b8]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {/* Search Input */}
-            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[var(--bg-main)] px-3 transition focus-within:border-indigo-500 dark:border-[#252c4d]">
-              <Search className="h-4 w-4 shrink-0 text-slate-400" />
-              <input
-                value={listSearch}
-                onChange={(e) => setListSearch(e.target.value)}
-                placeholder="Search party or phone…"
-                className="w-full border-0 bg-transparent py-2.5 text-sm outline-none placeholder:text-slate-400 dark:text-[#eef0ff] dark:placeholder:text-[#8d94b8]"
-              />
-            </label>
-
-            {/* Outstanding Only Toggle */}
-            <div className="flex items-center justify-between px-1 text-xs">
-              <span className="font-medium text-slate-600 dark:text-[#8d94b8]">
-                Outstanding only
-              </span>
-              <label className="relative inline-flex cursor-pointer items-center">
-                <input
-                  type="checkbox"
-                  checked={outstandingOnly}
-                  onChange={(e) => setOutstandingOnly(e.target.checked)}
-                  className="peer sr-only"
-                />
-                <div className="peer h-5 w-9 rounded-full bg-slate-200 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-indigo-600 peer-checked:after:translate-x-full dark:bg-[#1a2035]" />
-              </label>
-            </div>
+    <div className="flex h-screen w-full overflow-hidden bg-[var(--bg-main)] text-slate-800 dark:text-[#eef0ff]">
+      {/* ── Left Pane: People List ─────────────────────────── */}
+      <div
+        className={`${
+          selectedPartyId ? "hidden md:flex" : "flex"
+        } w-full md:w-80 lg:w-96 shrink-0 flex-col border-r border-slate-200 bg-[var(--bg-card)] dark:border-[#252c4d]`}
+      >
+        {/* Header with Search and Add Button */}
+        <div className="p-4 border-b border-slate-200 dark:border-[#252c4d]">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+              {labels.pageTitleHistory}
+            </h1>
+            <Link
+              to="/transaction"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{labels.addMoneyEntry}</span>
+            </Link>
           </div>
 
-          {/* Party List Rows */}
-          <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
-            {listLoading ? (
-              Array.from({ length: 6 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-[64px] animate-pulse rounded-[14px] bg-slate-100 dark:bg-white/5"
-                />
-              ))
-            ) : parties.length === 0 ? (
-              <div className="px-4 py-10 text-center text-slate-500 dark:text-[#8d94b8]">
-                <b className="mb-1 block text-[15px] text-slate-800 dark:text-[#eef0ff]">
-                  No parties found
-                </b>
-                Try clearing search or filters.
-              </div>
-            ) : (
-              parties.map((p, i) => {
-                const sel = p.id === selectedPartyId;
-                const hasAgency = p.roles.includes("agency");
-                const hasDriver = p.roles.includes("driver");
-                const isBoth = hasAgency && hasDriver;
-
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSelectedPartyId(p.id)}
-                    className={`flex w-full items-center gap-3 rounded-[14px] p-2.5 text-left transition ${
-                      sel
-                        ? "bg-indigo-50/90 shadow-sm ring-1 ring-indigo-500/30 dark:bg-[#242a57]"
-                        : "hover:bg-[var(--bg-main)]"
-                    }`}
-                  >
-                    <span
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[13px] font-extrabold text-white"
-                      style={{ background: avatarColor(i) }}
-                    >
-                      {initials(p.name)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-1.5">
-                        <span className="block truncate text-sm font-bold text-slate-900 dark:text-[#eef0ff]">
-                          {p.name}
-                        </span>
-                        <span
-                          className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${p.balance.pillCls}`}
-                        >
-                          {p.balance.pillText}
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        <span className="truncate">{p.phone || "No phone"}</span>
-                        <span className="text-slate-300 dark:text-slate-600">·</span>
-                        {isBoth ? (
-                          <span className="rounded bg-indigo-100 px-1.5 py-0.2 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                            Agency + Driver
-                          </span>
-                        ) : hasAgency ? (
-                          <span className="rounded bg-sky-100 px-1.5 py-0.2 text-[10px] font-semibold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                            Agency
-                          </span>
-                        ) : (
-                          <span className="rounded bg-purple-100 px-1.5 py-0.2 text-[10px] font-semibold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
-                            Driver
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })
-            )}
+          {/* Search box */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={listSearch}
+              onChange={(e) => setListSearch(e.target.value)}
+              placeholder={labels.searchPlaceholder}
+              className="w-full rounded-xl border border-slate-200 bg-[var(--bg-main)] py-2 pl-9 pr-4 text-xs font-medium outline-none focus:border-indigo-500 dark:border-[#252c4d] dark:text-white"
+            />
           </div>
-        </section>
 
-        {/* Right Detail Pane */}
-        <section
-          className={`min-h-0 flex-1 flex-col overflow-hidden rounded-none border-slate-200 bg-[var(--bg-card)] sm:rounded-2xl sm:border dark:border-[#252c4d] ${
-            selectedPartyId ? "flex" : "hidden sm:flex"
-          }`}
-        >
-          {!selectedPartyId ? (
-            <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-slate-400">
-              <Users className="mb-3 h-12 w-12 text-slate-300 dark:text-slate-600" />
-              <h3 className="text-base font-bold text-slate-700 dark:text-slate-300">
-                Select a party to view their ledger
-              </h3>
-              <p className="mt-1 text-xs">
-                Pick an agency or driver from the list on the left
-              </p>
+          {/* Filter Chips: All · Agencies · Drivers · Pending only */}
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setFilterTab("all")}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                filterTab === "all"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-[var(--bg-main)] text-slate-600 hover:bg-slate-200 dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
+              }`}
+            >
+              {labels.all}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterTab("agency")}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                filterTab === "agency"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-[var(--bg-main)] text-slate-600 hover:bg-slate-200 dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
+              }`}
+            >
+              {labels.agencies}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterTab("driver")}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                filterTab === "driver"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-[var(--bg-main)] text-slate-600 hover:bg-slate-200 dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
+              }`}
+            >
+              {labels.drivers}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingOnly((p) => !p)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                pendingOnly
+                  ? "bg-amber-600 text-white"
+                  : "border border-dashed border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-[#384069] dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
+              }`}
+            >
+              {labels.pendingOnly}
+            </button>
+          </div>
+
+          {/* Two Header Aggregates */}
+          <div className="mt-3 grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-[#252c4d] text-[11px]">
+            <div className="text-amber-700 dark:text-amber-400 font-bold truncate">
+              {labels.toGetSummary(formatRupees(toGetTotal), toGetCount)}
             </div>
-          ) : detailLoading && !ledger ? (
-            <div className="flex flex-1 items-center justify-center">
-              <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
+            <div className="text-indigo-600 dark:text-indigo-400 font-bold truncate text-right">
+              {labels.toGiveSummary(formatRupees(toGiveTotal), toGiveCount)}
+            </div>
+          </div>
+        </div>
+
+        {/* People List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-[#252c4d]">
+          {listLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-6 w-6 animate-spin text-indigo-500" />
+            </div>
+          ) : parties.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">
+              No people found matching your criteria.
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {/* Detail Header */}
-              <div className="shrink-0 border-b border-slate-200 p-4 dark:border-[#252c4d]">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPartyId(null)}
-                      className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 sm:hidden dark:hover:bg-[#252c4d]"
+            parties.map((p, idx) => {
+              const isSelected = p.id === selectedPartyId;
+              const hasAgency = p.roles.includes("agency");
+              const hasDriver = p.roles.includes("driver");
+
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => setSelectedPartyId(p.id)}
+                  className={`flex items-center justify-between p-3.5 cursor-pointer transition ${
+                    isSelected
+                      ? "bg-indigo-50/70 dark:bg-[#242a57]"
+                      : "hover:bg-[var(--bg-main)]"
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                      style={{ backgroundColor: avatarColor(idx) }}
                     >
-                      <ArrowLeft className="h-5 w-5" />
-                    </button>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold text-slate-900 dark:text-[#eef0ff]">
-                          {ledger?.party.displayName || selectedParty?.name}
-                        </h2>
-                        {isDualRole && (
-                          <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
-                            Dual-Role (Agency + Driver)
+                      {initials(p.name)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                          {p.name}
+                        </span>
+                        {hasAgency && hasDriver ? (
+                          <span className="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.2 text-[10px] font-bold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                            {labels.roleDual}
+                          </span>
+                        ) : hasAgency ? (
+                          <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.2 text-[10px] font-bold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                            {labels.roleAgency}
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded-full bg-purple-100 px-1.5 py-0.2 text-[10px] font-bold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
+                            {labels.roleDriver}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                        {ledger?.party.phone || selectedParty?.phone || "No phone"}
+                      <p className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate">
+                        {p.phone || "No phone"}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <Link
-                      to={`/transaction?partyId=${selectedPartyId}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[var(--bg-main)] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-600 dark:border-[#252c4d] dark:text-[#c8cce8]"
+                  <div className="shrink-0 text-right">
+                    <span
+                      className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${p.balance.pillCls}`}
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add payment
-                    </Link>
+                      {p.balance.pillText}
+                    </span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* ── Right Pane: Account Details & Table ──────────────── */}
+      <div
+        className={`${
+          selectedPartyId ? "flex" : "hidden md:flex"
+        } flex-1 flex-col overflow-hidden bg-[var(--bg-main)]`}
+      >
+        {!selectedPartyId ? (
+          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-slate-400">
+            <h3 className="text-base font-bold text-slate-700 dark:text-slate-300">
+              Select a person to view their account
+            </h3>
+            <p className="mt-1 text-xs">
+              Pick an agency or driver from the list on the left
+            </p>
+          </div>
+        ) : detailLoading && !ledger ? (
+          <div className="flex flex-1 items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {/* Detail Top Header */}
+            <div className="shrink-0 border-b border-slate-200 bg-[var(--bg-card)] p-4 dark:border-[#252c4d]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPartyId(null)}
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 md:hidden dark:hover:bg-[#252c4d]"
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">
+                        {ledger?.party.displayName || selectedParty?.name}
+                      </h2>
+                      {isDualRole && (
+                        <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                          {labels.roleDual}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-[#8d94b8]">
+                      {ledger?.party.phone || selectedParty?.phone || "No phone"}
+                    </p>
                   </div>
                 </div>
 
-                {/* Sub-tabs for Dual-Role */}
-                {isDualRole && (
-                  <div className="mt-4 flex gap-1 rounded-xl bg-[var(--bg-main)] p-1 sm:w-fit">
-                    {(
-                      [
-                        ["all", "All activity"],
-                        ["agency", "Agency only"],
-                        ["driver", "Driver only"],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setRoleViewTab(k)}
-                        className={`rounded-[9px] px-3 py-1.5 text-xs font-bold transition ${
-                          roleViewTab === k
-                            ? "bg-[var(--bg-card)] text-indigo-600 shadow-sm dark:text-[#a5b4fc]"
-                            : "text-slate-500 hover:text-slate-800 dark:text-[#8d94b8]"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={`/transaction?partyId=${selectedPartyId}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{labels.addMoneyEntry}</span>
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* Scrollable Main Detail Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              {/* Single Hero Card */}
+              <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-5 shadow-xs dark:border-[#252c4d]">
+                <div className="text-xs sm:text-sm font-medium text-slate-500 dark:text-[#8d94b8]">
+                  {heroData.sentence}
+                </div>
+                <div className="mt-1 flex flex-wrap items-baseline gap-3">
+                  <div className="text-3xl font-extrabold sm:text-4xl text-slate-900 dark:text-white">
+                    {formatRupees(heroData.amount)}
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${heroData.pillCls}`}
+                  >
+                    {heroData.pillText}
+                  </span>
+                </div>
+
+                {/* Expandable "How is this calculated?" */}
+                <button
+                  type="button"
+                  onClick={() => setCalculatedOpen((o) => !o)}
+                  className="mt-3.5 inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-700 dark:text-[#a5b4fc]"
+                >
+                  {calculatedOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                  <span>{labels.howIsThisCalculated}</span>
+                </button>
+
+                {calculatedOpen && (
+                  <div className="mt-3.5 border-t border-slate-100 pt-3 dark:border-[#252c4d]">
+                    <div className="space-y-1.5 max-w-md text-xs">
+                      {heroData.breakdown.map((item: { label: string; amount: number; sign?: string }, idx: number) => (
+                        <div key={idx} className="flex items-center justify-between py-0.5">
+                          <span className="text-slate-600 dark:text-[#c8cce8]">{item.label}</span>
+                          <span className="font-mono font-medium text-slate-900 dark:text-white">
+                            {item.sign && <span className="mr-1 text-slate-400">{item.sign}</span>}
+                            {formatRupees(item.amount)}
+                          </span>
+                        </div>
+                      ))}
+                      <div className="border-t border-slate-200 pt-2 dark:border-[#252c4d] flex items-center justify-between font-bold text-slate-900 dark:text-white">
+                        <span>{heroData.finalLabel}</span>
+                        <span className="font-mono text-sm">{formatRupees(heroData.amount)}</span>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
 
-              {/* KPI Cards (Section 6.2) */}
-              <div className="grid shrink-0 grid-cols-1 gap-3 p-4 sm:grid-cols-3">
-                {roleViewTab === "all" && isDualRole ? (
-                  // All activity view (Agency-Driver)
-                  <>
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Total Business (Accrued)
-                      </span>
-                      <div className="mt-1 text-xl font-black text-slate-900 dark:text-white">
-                        {fmtCurrency(
-                          (ledger?.totals.billed || 0) + (ledger?.totals.earned || 0),
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        Billed {fmtCurrency(ledger?.totals.billed || 0)} · Earned{" "}
-                        {fmtCurrency(ledger?.totals.earned || 0)}
-                      </p>
-                    </div>
+              {/* Sub-tabs for Dual-Role: [ Everything ] [ As Agency ] [ As Driver ] */}
+              {isDualRole && (
+                <div className="flex gap-1.5 rounded-xl bg-[var(--bg-card)] border border-slate-200 p-1 w-fit dark:border-[#252c4d]">
+                  <button
+                    type="button"
+                    onClick={() => setRoleViewTab("all")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      roleViewTab === "all"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-[#8d94b8] dark:hover:text-white"
+                    }`}
+                  >
+                    {labels.tabEverything}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoleViewTab("agency")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      roleViewTab === "agency"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-[#8d94b8] dark:hover:text-white"
+                    }`}
+                  >
+                    {labels.tabAsAgency}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoleViewTab("driver")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      roleViewTab === "driver"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-[#8d94b8] dark:hover:text-white"
+                    }`}
+                  >
+                    {labels.tabAsDriver}
+                  </button>
+                </div>
+              )}
 
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Total Settled (Cash In/Out)
-                      </span>
-                      <div className="mt-1 text-xl font-black text-slate-900 dark:text-white">
-                        {fmtCurrency(
-                          (ledger?.totals.received || 0) + (ledger?.totals.paidOut || 0),
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        Received {fmtCurrency(ledger?.totals.received || 0)} · Paid{" "}
-                        {fmtCurrency(ledger?.totals.paidOut || 0)}
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Net Balance
-                      </span>
-                      <div
-                        className={`mt-1 text-xl font-black ${
-                          (ledger?.net.amount || 0) > 0.01
-                            ? "text-amber-600 dark:text-amber-400"
-                            : (ledger?.net.amount || 0) < -0.01
-                              ? "text-indigo-600 dark:text-indigo-400"
-                              : "text-slate-600 dark:text-slate-400"
-                        }`}
-                      >
-                        {fmtCardCurrency(ledger?.net.amount || 0)}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        {(ledger?.net.amount || 0) > 0.01
-                          ? "Party owes you"
-                          : (ledger?.net.amount || 0) < -0.01
-                            ? "You owe party"
-                            : "Settled"}
-                      </p>
-                    </div>
-                  </>
-                ) : roleViewTab === "driver" || (!isDualRole && selectedParty?.roles.includes("driver")) ? (
-                  // Driver View
-                  <>
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Total Earned
-                      </span>
-                      <div className="mt-1 text-xl font-black text-slate-900 dark:text-white">
-                        {fmtCurrency(ledger?.totals.driver.earned || 0)}
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                          Trip Bata {fmtCurrency(ledger?.totals.driver.tripBata || 0)}
-                        </span>
-                        {(ledger?.totals.driver.reimbursements || 0) > 0 && (
-                          <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
-                            Reimb. {fmtCurrency(ledger?.totals.driver.reimbursements || 0)}
-                          </span>
-                        )}
-                        {(ledger?.totals.driver.bulkDutyBata || 0) > 0 && (
-                          <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                            Bulk {fmtCurrency(ledger?.totals.driver.bulkDutyBata || 0)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Paid
-                      </span>
-                      <div className="mt-1 text-xl font-black text-slate-900 dark:text-white">
-                        {fmtCurrency(
-                          (ledger?.totals.driver.salaryPaid || 0) +
-                            (ledger?.totals.driver.advancesGiven || 0),
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        Salary {fmtCurrency(ledger?.totals.driver.salaryPaid || 0)} · Advances{" "}
-                        {fmtCurrency(ledger?.totals.driver.advancesGiven || 0)}
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        {(ledger?.totals.driver.payable || 0) >= 0 ? "Payable" : "Credit"}
-                      </span>
-                      <div
-                        className={`mt-1 text-xl font-black ${
-                          (ledger?.totals.driver.payable || 0) > 0.01
-                            ? "text-indigo-600 dark:text-indigo-400"
-                            : (ledger?.totals.driver.payable || 0) < -0.01
-                              ? "text-rose-600 dark:text-rose-400"
-                              : "text-slate-600 dark:text-slate-400"
-                        }`}
-                      >
-                        {fmtCardCurrency(ledger?.totals.driver.payable || 0)}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        {(ledger?.totals.driver.payable || 0) > 0.01
-                          ? "You owe driver"
-                          : (ledger?.totals.driver.payable || 0) < -0.01
-                            ? "Driver owes you"
-                            : "Settled"}
-                      </p>
-                    </div>
-                  </>
-                ) : (
-                  // Agency View
-                  <>
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Total Billed
-                      </span>
-                      <div className="mt-1 text-xl font-black text-slate-900 dark:text-white">
-                        {fmtCurrency(ledger?.totals.agency.billed || 0)}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        Billed for trips &amp; duties
-                      </p>
-                    </div>
-
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        Received
-                      </span>
-                      <div className="mt-1 text-xl font-black text-slate-900 dark:text-white">
-                        {fmtCurrency(ledger?.totals.agency.paymentsReceived || 0)}
-                      </div>
-                      {(ledger?.totals.agency.payoutsToAgency || 0) > 0 && (
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                          Paid out {fmtCurrency(ledger?.totals.agency.payoutsToAgency || 0)}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="rounded-xl border border-slate-200 bg-[var(--bg-main)] p-3.5 dark:border-[#252c4d]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-                        {(ledger?.totals.agency.outstanding || 0) >= 0 ? "Outstanding" : "Credit"}
-                      </span>
-                      <div
-                        className={`mt-1 text-xl font-black ${
-                          (ledger?.totals.agency.outstanding || 0) > 0.01
-                            ? "text-amber-600 dark:text-amber-400"
-                            : (ledger?.totals.agency.outstanding || 0) < -0.01
-                              ? "text-rose-600 dark:text-rose-400"
-                              : "text-slate-600 dark:text-slate-400"
-                        }`}
-                      >
-                        {fmtCardCurrency(ledger?.totals.agency.outstanding || 0)}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-                        {(ledger?.totals.agency.outstanding || 0) > 0.01
-                          ? "Agency owes you"
-                          : (ledger?.totals.agency.outstanding || 0) < -0.01
-                            ? "You owe agency"
-                            : "Settled"}
-                      </p>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Table Controls (Search, Month, Sort, Filters) */}
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-y border-slate-200 bg-[var(--bg-main)] px-4 py-2.5 dark:border-[#252c4d]">
+              {/* Table Controls (Search, Month, Sort) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-y border-slate-200 py-2.5 dark:border-[#252c4d]">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[var(--bg-card)] px-2.5 py-1.5 text-xs dark:border-[#252c4d]">
+                  <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[var(--bg-card)] px-2.5 py-1.5 text-xs dark:border-[#252c4d]">
                     <Search className="h-3.5 w-3.5 text-slate-400" />
                     <input
                       value={tableSearch}
                       onChange={(e) => setTableSearch(e.target.value)}
-                      placeholder="Search transactions…"
+                      placeholder="Search…"
                       className="border-0 bg-transparent text-xs outline-none dark:text-white"
                     />
-                  </label>
+                  </div>
 
                   <select
                     value={detailMonth}
@@ -939,197 +935,262 @@ export function TransactionHistoryPage() {
                   >
                     {sortDir === "desc" ? "↓ Newest" : "↑ Oldest"}
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFiltersOpen((o) => !o)}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
-                      filtersOpen || filterBadgeCount > 0
-                        ? "border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-[#242a57] dark:text-[#a5b4fc]"
-                        : "border-slate-200 bg-[var(--bg-card)] text-slate-600 dark:border-[#252c4d] dark:text-[#c8cce8]"
-                    }`}
-                  >
-                    <Settings2 className="h-3.5 w-3.5" />
-                    Filters {filterBadgeCount > 0 ? `(${filterBadgeCount})` : ""}
-                  </button>
                 </div>
               </div>
 
-              {/* Collapsible Filter Bar */}
-              {filtersOpen && (
-                <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-[var(--bg-main)] p-3 text-xs dark:border-[#252c4d]">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-slate-500">From:</span>
-                    <DatePicker
-                      value={dateFrom}
-                      onChange={setDateFrom}
-                      className="rounded-lg border border-slate-200 bg-[var(--bg-card)] px-2 py-1 dark:border-[#252c4d]"
-                    />
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-slate-500">To:</span>
-                    <DatePicker
-                      value={dateTo}
-                      onChange={setDateTo}
-                      className="rounded-lg border border-slate-200 bg-[var(--bg-card)] px-2 py-1 dark:border-[#252c4d]"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={clearFilters}
-                    className="ml-auto font-bold text-indigo-600 dark:text-[#a5b4fc]"
-                  >
-                    Reset filters
-                  </button>
+              {/* Transactions Ledger (Desktop: 4 columns, Mobile: 2-line cards) */}
+              {filteredRows.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-12 text-center text-slate-400 dark:border-[#252c4d]">
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                    No transactions found
+                  </p>
+                  <p className="text-xs mt-1">Try selecting a different month or search term</p>
                 </div>
-              )}
+              ) : (
+                <>
+                  {/* Desktop Table View (>= 768px) */}
+                  <div className="hidden md:block overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-xs dark:border-[#252c4d]">
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-[var(--bg-main)] text-xs font-bold text-slate-500 dark:border-[#252c4d] dark:text-[#8d94b8]">
+                          <th className="px-4 py-3 w-32">Date</th>
+                          <th className="px-4 py-3">What happened</th>
+                          <th className="px-4 py-3 text-right w-36">Amount</th>
+                          <th className="px-4 py-3 text-right w-44">Balance</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-[#252c4d]">
+                        {filteredRows.map((r) => {
+                          const wh = parseWhatHappened(r);
+                          const bal = getRowBalanceText(r.runningBalance, roleViewTab);
 
-              {/* Transactions Ledger Table */}
-              <div className="min-h-0 flex-1 overflow-auto">
-                {filteredRows.length === 0 ? (
-                  <div className="px-4 py-12 text-center text-slate-400">
-                    <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      No transactions found
-                    </p>
-                    <p className="text-xs">Try selecting a different month or clearing filters</p>
-                  </div>
-                ) : (
-                  <table className="w-full min-w-[680px] border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-[var(--bg-main)] text-xs font-semibold text-slate-500 dark:border-[#252c4d] dark:text-[#8d94b8]">
-                        <th className="px-4 py-2.5">Date &amp; Time</th>
-                        {roleViewTab === "all" && isDualRole && (
-                          <th className="px-4 py-2.5">Role</th>
-                        )}
-                        <th className="px-4 py-2.5">Type</th>
-                        <th className="px-4 py-2.5">Method</th>
-                        <th className="px-4 py-2.5">Notes</th>
-                        <th className="px-4 py-2.5 text-right">Amount</th>
-                        <th className="px-4 py-2.5 text-right">Running Balance</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredRows.map((r) => {
-                        const isIn = r.direction === "in";
-                        const hasTrip = Boolean(r.refs?.tripId || r.refs?.agencyTripId);
-
-                        return (
-                          <tr
-                            key={r.id}
-                            onClick={() => handleRowClick(r)}
-                            className={`border-b border-slate-100 hover:bg-[var(--bg-main)] dark:border-[#252c4d] ${
-                              hasTrip ? "cursor-pointer" : ""
-                            }`}
-                          >
-                            <td className="whitespace-nowrap px-4 py-3">
-                              <div className="font-medium text-slate-800 dark:text-[#eef0ff]">
-                                {formatDate(r.date)}
-                              </div>
-                              {formatTime(r.date) !== "—" && (
-                                <div className="font-mono text-xs text-slate-400 dark:text-[#8d94b8]">
-                                  {formatTime(r.date)}
-                                </div>
-                              )}
-                            </td>
-
-                            {roleViewTab === "all" && isDualRole && (
-                              <td className="px-4 py-3">
-                                {r.role === "agency" ? (
-                                  <span className="rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                                    Agency
-                                  </span>
-                                ) : (
-                                  <span className="rounded bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
-                                    Driver
-                                  </span>
+                          return (
+                            <tr
+                              key={r.id}
+                              onClick={() => handleRowClick(r)}
+                              className="cursor-pointer hover:bg-slate-50/70 dark:hover:bg-[#202646] transition"
+                            >
+                              {/* 1. Date */}
+                              <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-700 dark:text-[#c8cce8] font-medium">
+                                <div>{formatDate(r.date)}</div>
+                                {formatTime(r.date) !== "—" && (
+                                  <div className="text-[11px] text-slate-400 dark:text-[#8d94b8]">
+                                    {formatTime(r.date)}
+                                  </div>
                                 )}
                               </td>
-                            )}
 
-                            <td className="px-4 py-3">
-                              <span
-                                className={`rounded-md px-2 py-0.5 text-xs font-semibold ${txTypeBadgeClass(
-                                  r.type,
-                                )}`}
-                              >
-                                {r.type}
-                              </span>
-                            </td>
+                              {/* 2. What happened */}
+                              <td className="px-4 py-3.5">
+                                <div className="flex items-start gap-2.5">
+                                  <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#a5b4fc]">
+                                    {wh.icon === "car" ? (
+                                      <Car className="h-3.5 w-3.5" />
+                                    ) : wh.icon === "down" ? (
+                                      <ArrowDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    ) : (
+                                      <ArrowUp className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                                      {wh.title}
+                                    </div>
+                                    {wh.subtitle && (
+                                      <div className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate">
+                                        {wh.subtitle}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
 
-                            <td className="px-4 py-3 text-xs text-slate-500 dark:text-[#8d94b8]">
-                              {r.method || "—"}
-                            </td>
-
-                            <td className="max-w-[260px] truncate px-4 py-3 text-xs text-slate-600 dark:text-[#c8cce8]">
-                              {r.notes ? (
-                                <span
-                                  className="cursor-pointer hover:underline"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setNotesPreview({
-                                      title: `${r.type} Details`,
-                                      body: r.notes,
-                                    });
-                                  }}
-                                >
-                                  {r.notes}
+                              {/* 3. Amount */}
+                              <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono font-bold text-sm">
+                                <span className={wh.amountColor}>
+                                  {formatRupees(r.amount)}
                                 </span>
+                              </td>
+
+                              {/* 4. Balance */}
+                              <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono font-bold text-xs sm:text-sm">
+                                <span className={bal.cls}>{bal.text}</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile 2-Line Card View (< 768px) */}
+                  <div className="md:hidden space-y-2">
+                    {filteredRows.map((r) => {
+                      const wh = parseWhatHappened(r);
+                      const bal = getRowBalanceText(r.runningBalance, roleViewTab);
+
+                      return (
+                        <div
+                          key={r.id}
+                          onClick={() => handleRowClick(r)}
+                          className="rounded-xl border border-slate-200 bg-[var(--bg-card)] p-3.5 shadow-xs cursor-pointer dark:border-[#252c4d] active:scale-[0.99] transition"
+                        >
+                          {/* Line 1: Date + What happened */}
+                          <div className="flex items-start gap-2.5">
+                            <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#a5b4fc]">
+                              {wh.icon === "car" ? (
+                                <Car className="h-3.5 w-3.5" />
+                              ) : wh.icon === "down" ? (
+                                <ArrowDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                               ) : (
-                                "—"
+                                <ArrowUp className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                               )}
-                            </td>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                                  {wh.title}
+                                </span>
+                                <span className="shrink-0 text-[11px] text-slate-400">
+                                  {formatDate(r.date)}
+                                </span>
+                              </div>
+                              {wh.subtitle && (
+                                <p className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate mt-0.5">
+                                  {wh.subtitle}
+                                </p>
+                              )}
+                            </div>
+                          </div>
 
-                            <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-bold">
-                              <span
-                                className={
-                                  isIn
-                                    ? "text-emerald-600 dark:text-emerald-400"
-                                    : "text-amber-600 dark:text-amber-400"
-                                }
-                              >
-                                {isIn ? `+${fmtCurrency(r.amount)}` : `−${fmtCurrency(r.amount)}`}
-                              </span>
-                            </td>
+                          {/* Line 2: Amount & Balance */}
+                          <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-slate-100 dark:border-[#252c4d] text-xs font-mono font-bold">
+                            <span className={wh.amountColor}>
+                              {formatRupees(r.amount)}
+                            </span>
+                            <span className={bal.cls}>{bal.text}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
-                            <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-bold">
-                              <span
-                                className={
-                                  r.runningBalance > 0.01
-                                    ? "text-amber-600 dark:text-amber-400"
-                                    : r.runningBalance < -0.01
-                                      ? "text-indigo-600 dark:text-indigo-400"
-                                      : "text-slate-600 dark:text-slate-400"
-                                }
-                              >
-                                {r.runningBalance > 0.01
-                                  ? `Due ${fmtCurrency(r.runningBalance)}`
-                                  : r.runningBalance < -0.01
-                                    ? `Pay ${fmtCurrency(Math.abs(r.runningBalance))}`
-                                    : "Settled"}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+      {/* ── Slide-Over Row Details Drawer ─────────────────── */}
+      {drawerRow && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs transition"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setDrawerRow(null)}
+        >
+          <div
+            className="flex h-full w-full max-w-md flex-col bg-[var(--bg-card)] shadow-2xl border-l border-slate-200 dark:border-[#252c4d]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-[#252c4d]">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                Transaction details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDrawerRow(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#252c4d]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Drawer Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+              {/* Top Amount & Title */}
+              <div className="rounded-xl border border-slate-100 bg-[var(--bg-main)] p-4 dark:border-[#252c4d]">
+                <div className="text-slate-500 text-[11px]">
+                  {parseWhatHappened(drawerRow).title}
+                </div>
+                <div className="mt-1 text-2xl font-black text-slate-900 dark:text-white">
+                  {formatRupees(drawerRow.amount)}
+                </div>
+                <div className="mt-1 font-mono font-bold text-xs">
+                  {getRowBalanceText(drawerRow.runningBalance, roleViewTab).text}
+                </div>
+              </div>
+
+              {/* Attributes Grid */}
+              <div className="space-y-3">
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                  <span className="text-slate-500">Date</span>
+                  <span className="font-medium text-slate-900 dark:text-white">
+                    {formatDate(drawerRow.date)}{" "}
+                    {formatTime(drawerRow.date) !== "—" && formatTime(drawerRow.date)}
+                  </span>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                  <span className="text-slate-500">Paid by</span>
+                  <span className="font-medium text-slate-900 dark:text-white">
+                    {formatPaymentMethod(drawerRow.method)}
+                  </span>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                  <span className="text-slate-500">Role</span>
+                  <span className="font-medium capitalize text-slate-900 dark:text-white">
+                    {drawerRow.role}
+                  </span>
+                </div>
+
+                {(drawerRow as any).bata != null && (
+                  <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                    <span className="text-slate-500">Bata</span>
+                    <span className="font-mono font-medium text-slate-900 dark:text-white">
+                      {formatRupees((drawerRow as any).bata)}
+                    </span>
+                  </div>
+                )}
+
+                {(drawerRow as any).driverExpenses != null && (drawerRow as any).driverExpenses > 0 && (
+                  <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                    <span className="text-slate-500">Driver's own expenses</span>
+                    <span className="font-mono font-medium text-slate-900 dark:text-white">
+                      {formatRupees((drawerRow as any).driverExpenses)}
+                    </span>
+                  </div>
+                )}
+
+                {drawerRow.refs && (drawerRow.refs.tripId || drawerRow.refs.agencyTripId) && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={handleOpenTripFromDrawer}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
+                    >
+                      <span>View full trip details</span>
+                    </button>
+                  </div>
+                )}
+
+                {drawerRow.notes && (
+                  <div className="pt-2">
+                    <span className="block text-slate-500 mb-1">Notes</span>
+                    <div className="rounded-lg bg-[var(--bg-main)] p-3 text-slate-700 dark:text-[#c8cce8] whitespace-pre-wrap">
+                      {drawerRow.notes}
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
-          )}
-        </section>
-      </div>
-
-      {/* Notes Preview Dialog */}
-      {notesPreview && (
-        <NotesPreviewDialog
-          title={notesPreview.title}
-          body={notesPreview.body}
-          onClose={() => setNotesPreview(null)}
-        />
+          </div>
+        </div>
       )}
 
-      {/* Trip Detail Modal */}
+      {/* ── Trip Detail Modal (Vehicle or Bulk) ───────────── */}
       {tripDetailOpen && (
         <AgencyTxTripDetailModal
           detail={tripDetailOpen}

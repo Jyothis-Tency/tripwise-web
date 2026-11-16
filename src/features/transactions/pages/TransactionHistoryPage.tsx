@@ -500,6 +500,7 @@ export function TransactionHistoryPage() {
       const sentence = `${personName} will give you`;
       const pillText = isExtra ? `Extra paid ${formatRupees(amount)}` : amount > 0.01 ? `To get ${formatRupees(amount)}` : labels.noBalance;
       const pillCls = isExtra ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400" : amount > 0.01 ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+      const amountColor = amount > 0.01 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white";
 
       const breakdown = [
         { label: "Bills for trips he booked", amount: ledger?.summary?.agencyBilled || 0, sign: "+" },
@@ -510,6 +511,7 @@ export function TransactionHistoryPage() {
       return {
         sentence,
         amount,
+        amountColor,
         pillText,
         pillCls,
         breakdown,
@@ -522,6 +524,7 @@ export function TransactionHistoryPage() {
       const sentence = `You will give ${personName}`;
       const pillText = amount > 0.01 ? `To give ${formatRupees(amount)}` : labels.noBalance;
       const pillCls = amount > 0.01 ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+      const amountColor = amount > 0.01 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white";
 
       const breakdown = [
         { label: "Driver earned (trips he drove)", amount: ledger?.summary?.driverEarned || 0, sign: "+" },
@@ -532,6 +535,7 @@ export function TransactionHistoryPage() {
       return {
         sentence,
         amount,
+        amountColor,
         pillText,
         pillCls,
         breakdown,
@@ -550,6 +554,12 @@ export function TransactionHistoryPage() {
           : net < -0.01
             ? `You will give ${personName}`
             : labels.noBalance;
+
+    const amountColor = isAgencyOrDual
+      ? (amount > 0.01 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white")
+      : isPureDriver
+        ? (amount > 0.01 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white")
+        : (net > 0.01 ? "text-emerald-600 dark:text-emerald-400" : net < -0.01 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white");
 
     const pillText = isAgencyOrDual
       ? (amount > 0.01 ? `To get ${formatRupees(amount)}` : labels.noBalance)
@@ -584,6 +594,7 @@ export function TransactionHistoryPage() {
     return {
       sentence,
       amount,
+      amountColor,
       pillText,
       pillCls,
       breakdown,
@@ -825,15 +836,10 @@ export function TransactionHistoryPage() {
                 <div className="text-xs sm:text-sm font-medium text-slate-500 dark:text-[#8d94b8]">
                   {heroData.sentence}
                 </div>
-                <div className="mt-1 flex flex-wrap items-baseline gap-3">
-                  <div className="text-3xl font-extrabold sm:text-4xl text-slate-900 dark:text-white">
+                <div className="mt-1">
+                  <div className={`text-3xl font-extrabold sm:text-4xl ${heroData.amountColor}`}>
                     {formatRupees(heroData.amount)}
                   </div>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${heroData.pillCls}`}
-                  >
-                    {heroData.pillText}
-                  </span>
                 </div>
 
                 {/* Expandable "How is this calculated?" */}
@@ -864,7 +870,7 @@ export function TransactionHistoryPage() {
                       ))}
                       <div className="border-t border-slate-200 pt-2 dark:border-[#252c4d] flex items-center justify-between font-bold text-slate-900 dark:text-white">
                         <span>{heroData.finalLabel}</span>
-                        <span className="font-mono text-sm">{formatRupees(heroData.amount)}</span>
+                        <span className={`font-mono text-sm ${heroData.amountColor}`}>{formatRupees(heroData.amount)}</span>
                       </div>
                     </div>
                   </div>

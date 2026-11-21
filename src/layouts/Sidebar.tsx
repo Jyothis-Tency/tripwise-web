@@ -63,7 +63,7 @@ const navSections: NavSection[] = [
   {
     title: "Fleet Management",
     items: [
-      { label: "Drivers", path: "/drivers", icon: Users },
+      { label: "Drivers & Agencies", path: "/drivers", icon: Users },
       { label: "Bulk Entry", path: "/bulk-entry", icon: ListChecks },
       { label: "Reminders", path: "/reminders", icon: Bell },
       { label: "Reports", path: "/reports", icon: FileBarChart },

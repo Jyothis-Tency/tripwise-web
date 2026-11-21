@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -36,8 +37,7 @@ type Purpose =
   | "agency_payout"
   | "salary"
   | "advance_given"
-  | "advance_returned"
-  | "other";
+  | "advance_returned";
 
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000] as const;
 
@@ -71,11 +71,19 @@ export function TransactionPage() {
   const [date, setDate] = useState(() => todayIsoInAppTz());
   const [method, setMethod] = useState("cash");
   const [notes, setNotes] = useState("");
-  const [moreDetailsOpen, setMoreDetailsOpen] = useState(false);
+  const [moreDetailsOpen, setMoreDetailsOpen] = useState(true);
   const [customDateOpen, setCustomDateOpen] = useState(false);
 
   // Submission State
   const [saving, setSaving] = useState(false);
+  // One key per attempt: a double click / retry never records the payment twice.
+  const idempotencyKeyRef = useRef<string>(
+    typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+  );
+  const newIdempotencyKey = () => {
+    idempotencyKeyRef.current =
+      typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+  };
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [savedSuccessSentence, setSavedSuccessSentence] = useState<string | null>(null);
 
@@ -127,14 +135,12 @@ export function TransactionPage() {
       // Person will give you money -> preselect Money received
       setDirection("in");
       if (hasAg) setPurpose("agency_payment");
-      else if (hasDr) setPurpose("advance_returned");
-      else setPurpose("other");
+      else setPurpose("advance_returned");
     } else if (net < -0.01) {
       // You will give them money -> preselect Money given
       setDirection("out");
       if (hasDr) setPurpose("salary");
-      else if (hasAg) setPurpose("agency_payout");
-      else setPurpose("other");
+      else setPurpose("agency_payout");
     } else {
       // Settled
       if (hasAg && !hasDr) {
@@ -152,22 +158,20 @@ export function TransactionPage() {
 
   // Update purpose options based on Direction & Person roles
   const purposeConfig = useMemo(() => {
-    if (!selectedParty) return { hideFor: true, autoPurpose: "other" as Purpose, options: [] };
+    if (!selectedParty) return { hideFor: true, autoPurpose: "agency_payment" as Purpose, options: [] };
     const hasAg = selectedParty.roles.includes("agency");
     const hasDr = selectedParty.roles.includes("driver");
 
     if (hasAg && !hasDr) {
-      // Agency only: show "For" with agency type + Other
+      // Agency only
       if (direction === "in") {
         const opts = [
           { value: "agency_payment" as Purpose, label: "Payment for trips" },
-          { value: "other" as Purpose, label: "Other" },
         ];
         return { hideFor: false, autoPurpose: "agency_payment" as Purpose, options: opts };
       } else {
         const opts = [
           { value: "agency_payout" as Purpose, label: "Money for agency" },
-          { value: "other" as Purpose, label: "Other" },
         ];
         return { hideFor: false, autoPurpose: "agency_payout" as Purpose, options: opts };
       }
@@ -178,14 +182,12 @@ export function TransactionPage() {
       if (direction === "in") {
         const opts = [
           { value: "advance_returned" as Purpose, label: "Advance back" },
-          { value: "other" as Purpose, label: "Other" },
         ];
         return { hideFor: false, autoPurpose: "advance_returned" as Purpose, options: opts };
       } else {
         const opts = [
           { value: "salary" as Purpose, label: "Salary / bata" },
           { value: "advance_given" as Purpose, label: "Advance" },
-          { value: "other" as Purpose, label: "Other" },
         ];
         return { hideFor: false, autoPurpose: "salary" as Purpose, options: opts };
       }
@@ -196,7 +198,6 @@ export function TransactionPage() {
       const opts = [
         { value: "agency_payment" as Purpose, label: "Payment from agency" },
         { value: "advance_returned" as Purpose, label: "Driver gave advance back" },
-        { value: "other" as Purpose, label: "Other" },
       ];
       return { hideFor: false, autoPurpose: "agency_payment" as Purpose, options: opts };
     } else {
@@ -204,7 +205,6 @@ export function TransactionPage() {
         { value: "salary" as Purpose, label: "Salary / bata" },
         { value: "advance_given" as Purpose, label: "Advance" },
         { value: "agency_payout" as Purpose, label: "Money given to agency" },
-        { value: "other" as Purpose, label: "Other" },
       ];
       return { hideFor: false, autoPurpose: "salary" as Purpose, options: opts };
     }
@@ -269,16 +269,15 @@ export function TransactionPage() {
     const amt = parseFloat(amount) || 0;
     const curNet = selectedParty.balance?.netBalance || 0;
     const personName = selectedParty.name;
-    const hasAg = selectedParty.roles.includes("agency");
 
     // Positive = party owes owner; Negative = owner owes party
     const nextNet = direction === "in" ? curNet - amt : curNet + amt;
 
     // Sentence confirmation: Agency & Dual-role -> "will give you", Pure Driver -> "You will give"
-    let afterSentence = "No balance";
-    if (hasAg) {
+    let afterSentence = "Settled";
+    if (nextNet > 0.01) {
       afterSentence = `${personName} will give you ${formatRupees(Math.abs(nextNet))}`;
-    } else {
+    } else if (nextNet < -0.01) {
       afterSentence = `You will give ${personName} ${formatRupees(Math.abs(nextNet))}`;
     }
 
@@ -317,6 +316,10 @@ export function TransactionPage() {
       return;
     }
 
+    if (!/^\d+(\.\d{1,2})?$/.test(amount.trim())) {
+      setErrorMessage("Enter an amount greater than 0 with at most 2 decimals.");
+      return;
+    }
     const numAmt = parseFloat(amount);
     if (!numAmt || numAmt <= 0) {
       setErrorMessage("Enter an amount greater than 0.");
@@ -337,6 +340,7 @@ export function TransactionPage() {
         date,
         paymentMethod: method,
         notes: notes.trim(),
+        idempotencyKey: idempotencyKeyRef.current,
       };
 
       const res = await recordPartyPayment(selectedParty.id, payload);
@@ -350,6 +354,7 @@ export function TransactionPage() {
       setSavedSuccessSentence(`${selectedParty.name}: ${successSentence}`);
       setAmount("");
       setNotes("");
+      newIdempotencyKey();
 
       // Refresh list to update balances
       loadList();
@@ -368,10 +373,10 @@ export function TransactionPage() {
   };
 
   return (
-    <div className="flex h-screen w-full flex-col overflow-y-auto bg-[var(--bg-main)] text-slate-800 dark:text-[#eef0ff]">
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
+    <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto md:overflow-hidden bg-[var(--bg-main)] text-slate-800 dark:text-[#eef0ff]">
+      <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-4 py-3">
         {/* Top Header */}
-        <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center justify-between gap-3 mb-3 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
               <Wallet className="h-5 w-5" />
@@ -383,7 +388,7 @@ export function TransactionPage() {
 
           {selectedPartyId && (
             <Link
-              to={`/transactions?partyId=${selectedPartyId}`}
+              to={`/transaction-history?partyId=${selectedPartyId}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[var(--bg-card)] px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-[#252c4d] dark:text-[#c8cce8] dark:hover:bg-[#202646]"
             >
               <History className="h-3.5 w-3.5" />
@@ -418,7 +423,7 @@ export function TransactionPage() {
               {selectedPartyId && (
                 <button
                   type="button"
-                  onClick={() => navigate(`/transactions?partyId=${selectedPartyId}`)}
+                  onClick={() => navigate(`/transaction-history?partyId=${selectedPartyId}`)}
                   className="rounded-xl border border-slate-300 bg-[var(--bg-card)] px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-[#252c4d] dark:text-white"
                 >
                   {labels.seeAccount}
@@ -428,9 +433,9 @@ export function TransactionPage() {
           </div>
         ) : (
           /* 2-column desktop layout: left = WHO, right = form */
-          <div className="grid grid-cols-1 md:grid-cols-[2fr_3fr] gap-6 items-start">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[2fr_3fr] md:grid-rows-[minmax(0,1fr)]">
             {/* 1. Who? Section */}
-            <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-5 shadow-xs dark:border-[#252c4d] space-y-3">
+            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-4 shadow-xs dark:border-[#252c4d] md:min-h-0">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
                 {labels.who}
               </label>
@@ -448,7 +453,7 @@ export function TransactionPage() {
               </div>
 
               {/* People Picker List */}
-              <div className="divide-y divide-slate-100 dark:divide-[#252c4d] max-h-56 overflow-y-auto rounded-xl border border-slate-100 dark:border-[#252c4d]">
+              <div className="divide-y divide-slate-100 dark:divide-[#252c4d] max-h-64 min-h-0 flex-1 overflow-y-auto rounded-xl md:max-h-none border border-slate-100 dark:border-[#252c4d]">
                 {loadingParties ? (
                   <div className="py-6 text-center text-xs text-slate-400">
                     <Loader2 className="mx-auto h-5 w-5 animate-spin" />
@@ -535,10 +540,10 @@ export function TransactionPage() {
             </div>
 
             {/* RIGHT COLUMN: form sections */}
-            <div className="space-y-6">
+            <div className="flex min-h-0 flex-col gap-3 md:overflow-y-auto">
 
             {/* 2. What happened? (Direction & For) */}
-            <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-5 shadow-xs dark:border-[#252c4d] space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-4 shadow-xs dark:border-[#252c4d] space-y-3">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
                 {labels.whatHappened}
               </label>
@@ -548,7 +553,7 @@ export function TransactionPage() {
                 <button
                   type="button"
                   onClick={() => setDirection("in")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border p-3.5 text-xs sm:text-sm font-bold transition ${
+                  className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs sm:text-sm font-bold transition ${
                     direction === "in"
                       ? "border-emerald-500 bg-emerald-50 text-emerald-800 shadow-xs dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500"
                       : "border-slate-200 bg-[var(--bg-main)] text-slate-600 hover:bg-slate-100 dark:border-[#252c4d] dark:text-[#8d94b8]"
@@ -561,7 +566,7 @@ export function TransactionPage() {
                 <button
                   type="button"
                   onClick={() => setDirection("out")}
-                  className={`flex items-center justify-center gap-2 rounded-xl border p-3.5 text-xs sm:text-sm font-bold transition ${
+                  className={`flex items-center justify-center gap-2 rounded-xl border p-2.5 text-xs sm:text-sm font-bold transition ${
                     direction === "out"
                       ? "border-amber-500 bg-amber-50 text-amber-800 shadow-xs dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500"
                       : "border-slate-200 bg-[var(--bg-main)] text-slate-600 hover:bg-slate-100 dark:border-[#252c4d] dark:text-[#8d94b8]"
@@ -599,7 +604,7 @@ export function TransactionPage() {
             </div>
 
             {/* 3. Amount & Quick Chips */}
-            <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-5 shadow-xs dark:border-[#252c4d] space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-4 shadow-xs dark:border-[#252c4d] space-y-3">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
                 {labels.amount}
               </label>
@@ -616,7 +621,7 @@ export function TransactionPage() {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0"
-                  className="w-full rounded-xl border border-slate-200 bg-[var(--bg-main)] py-3 pl-9 pr-4 text-2xl sm:text-3xl font-black outline-none focus:border-indigo-500 dark:border-[#252c4d] dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-[var(--bg-main)] py-2 pl-9 pr-4 text-2xl font-black outline-none focus:border-indigo-500 dark:border-[#252c4d] dark:text-white"
                 />
               </div>
 
@@ -647,7 +652,7 @@ export function TransactionPage() {
             </div>
 
             {/* 4. Date & More Details (Rule 3) */}
-            <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-5 shadow-xs dark:border-[#252c4d] space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-4 shadow-xs dark:border-[#252c4d] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-slate-500 dark:text-[#8d94b8]">
@@ -718,7 +723,7 @@ export function TransactionPage() {
 
               {/* Collapsible More Details */}
               {moreDetailsOpen && (
-                <div className="pt-3 border-t border-slate-100 dark:border-[#252c4d] space-y-3">
+                <div className="pt-3 border-t border-slate-100 dark:border-[#252c4d] grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block text-xs font-bold text-slate-500 dark:text-[#8d94b8] mb-1.5">
                       {labels.paidBy}
@@ -803,7 +808,7 @@ export function TransactionPage() {
                 type="button"
                 onClick={handleSubmit}
                 disabled={saving || !selectedParty || !amount || parseFloat(amount) <= 0 || Boolean(projection?.isHardStop)}
-                className={`w-full rounded-2xl py-3.5 text-sm font-extrabold text-white shadow-md transition ${
+                className={`w-full rounded-2xl py-3 text-sm font-extrabold text-white shadow-md transition ${
                   saving || !selectedParty || !amount || parseFloat(amount) <= 0 || Boolean(projection?.isHardStop)
                     ? "bg-slate-300 cursor-not-allowed dark:bg-[#252c4d] dark:text-slate-500"
                     : "bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99]"

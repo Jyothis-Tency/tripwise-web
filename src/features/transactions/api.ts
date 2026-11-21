@@ -25,6 +25,8 @@ export {
 } from "../drivers/api";
 
 export interface PartyBalance {
+  /** true while balances are still being calculated (light list) */
+  pending?: boolean;
   agencyOutstanding: number;
   driverPayable: number;
   netBalance: number;
@@ -133,17 +135,19 @@ export interface PartyLedgerResponse {
 
 export interface RecordPartyPaymentPayload {
   direction: 'in' | 'out';
-  purpose: 'agency_payment' | 'agency_payout' | 'salary' | 'advance_given' | 'advance_returned' | 'other';
+  purpose: 'agency_payment' | 'agency_payout' | 'salary' | 'advance_given' | 'advance_returned';
   amount: number;
   date?: string;
   paymentMethod?: string;
   notes?: string;
+  idempotencyKey?: string;
 }
 
 export async function fetchParties(params?: {
   search?: string;
   role?: string;
   outstandingOnly?: boolean;
+  light?: boolean;
 }): Promise<PartyItem[]> {
   const res = await apiClient.get(ApiEndpoints.parties, { params });
   const raw: any = res.data ?? {};

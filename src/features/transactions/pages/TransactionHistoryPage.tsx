@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Building2,
   Car,
   ChevronDown,
   ChevronRight,
@@ -150,7 +151,7 @@ function avatarColor(index: number) {
 }
 
 interface WhatHappenedInfo {
-  icon: "car" | "down" | "up";
+  icon: "car" | "bulk" | "down" | "up";
   title: string;
   route?: string;
   subtitle?: string;
@@ -158,6 +159,15 @@ interface WhatHappenedInfo {
 }
 
 function parseWhatHappened(r: PartyLedgerRow): WhatHappenedInfo {
+  const info = parseWhatHappenedBase(r);
+  // Bulk (agency) trips get their own icon; vehicle trips keep the car.
+  if (info.icon === "car" && r.refs?.agencyTripId && !r.refs?.tripId) {
+    return { ...info, icon: "bulk" };
+  }
+  return info;
+}
+
+function parseWhatHappenedBase(r: PartyLedgerRow): WhatHappenedInfo {
   // 1. Payment received (cash in)
   if (r.purpose === "agency_payment" || r.purpose === "advance_returned") {
     return {
@@ -268,6 +278,211 @@ function getRowBalanceText(runningBalance: number, viewRole: RoleViewTab): { tex
   return { text: "No balance", cls: "text-slate-500 dark:text-slate-400" };
 }
 
+const ROWS_PAGE = 50;
+
+function useIsDesktop() {
+  const query = "(min-width: 768px)";
+  const [isDesktop, setIsDesktop] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(query).matches,
+  );
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = () => setIsDesktop(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+  return isDesktop;
+}
+
+function RoleBadge({
+  hasAgency,
+  hasDriver,
+  labels,
+}: {
+  hasAgency: boolean;
+  hasDriver: boolean;
+  labels: ReturnType<typeof useLabels>;
+}) {
+  if (hasAgency && hasDriver) {
+    return (
+      <span className="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.2 text-[10px] font-bold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+        {labels.roleDual}
+      </span>
+    );
+  }
+  if (hasAgency) {
+    return (
+      <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.2 text-[10px] font-bold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+        {labels.roleAgency}
+      </span>
+    );
+  }
+  return (
+    <span className="shrink-0 rounded-full bg-purple-100 px-1.5 py-0.2 text-[10px] font-bold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
+      {labels.roleDriver}
+    </span>
+  );
+}
+
+const PartyListRow = memo(function PartyListRow({
+  party,
+  index,
+  isSelected,
+  onSelect,
+  labels,
+}: {
+  party: PartyItem;
+  index: number;
+  isSelected: boolean;
+  onSelect: (p: PartyItem) => void;
+  labels: ReturnType<typeof useLabels>;
+}) {
+  const p = party;
+  return (
+    <div
+      onClick={() => onSelect(p)}
+      className={`flex items-center justify-between p-3.5 cursor-pointer transition ${
+        isSelected ? "bg-indigo-50/70 dark:bg-[#242a57]" : "hover:bg-[var(--bg-main)]"
+      }`}
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <div
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+          style={{ backgroundColor: avatarColor(index) }}
+        >
+          {initials(p.name)}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+              {p.name}
+            </span>
+            <RoleBadge
+              hasAgency={p.roles.includes("agency")}
+              hasDriver={p.roles.includes("driver")}
+              labels={labels}
+            />
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate">
+            {p.phone || "No phone"}
+          </p>
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <span
+          className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${p.balance.pillCls}`}
+        >
+          {p.balance.pillText}
+        </span>
+      </div>
+    </div>
+  );
+});
+
+function WhatIcon({ icon }: { icon: WhatHappenedInfo["icon"] }) {
+  return (
+    <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#a5b4fc]">
+      {icon === "car" ? (
+        <Car className="h-3.5 w-3.5" />
+      ) : icon === "bulk" ? (
+        <Building2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300" />
+      ) : icon === "down" ? (
+        <ArrowDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+      ) : (
+        <ArrowUp className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+      )}
+    </div>
+  );
+}
+
+const LedgerTableRow = memo(function LedgerTableRow({
+  row: r,
+  roleViewTab,
+  onClick,
+}: {
+  row: PartyLedgerRow;
+  roleViewTab: RoleViewTab;
+  onClick: (r: PartyLedgerRow) => void;
+}) {
+  const wh = parseWhatHappened(r);
+  const bal = getRowBalanceText(r.runningBalance, roleViewTab);
+  const time = formatTime(r.date);
+  return (
+    <tr
+      onClick={() => onClick(r)}
+      className="cursor-pointer hover:bg-slate-50/70 dark:hover:bg-[#202646] transition"
+    >
+      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-700 dark:text-[#c8cce8] font-medium">
+        <div>{formatDate(r.date)}</div>
+        {time !== "—" && (
+          <div className="text-[11px] text-slate-400 dark:text-[#8d94b8]">{time}</div>
+        )}
+      </td>
+      <td className="min-w-0 px-4 py-3.5">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <WhatIcon icon={wh.icon} />
+          <div className="min-w-0 flex-1">
+            <div title={wh.title} className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+              {wh.title}
+            </div>
+            {wh.subtitle && (
+              <div title={wh.subtitle} className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate">
+                {wh.subtitle}
+              </div>
+            )}
+          </div>
+        </div>
+      </td>
+      <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-sm font-bold">
+        <span className={wh.amountColor}>{formatRupees(r.amount)}</span>
+      </td>
+      <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs font-bold">
+        <span className={bal.cls}>{bal.text}</span>
+      </td>
+    </tr>
+  );
+});
+
+const LedgerCardRow = memo(function LedgerCardRow({
+  row: r,
+  roleViewTab,
+  onClick,
+}: {
+  row: PartyLedgerRow;
+  roleViewTab: RoleViewTab;
+  onClick: (r: PartyLedgerRow) => void;
+}) {
+  const wh = parseWhatHappened(r);
+  const bal = getRowBalanceText(r.runningBalance, roleViewTab);
+  return (
+    <div
+      onClick={() => onClick(r)}
+      className="rounded-xl border border-slate-200 bg-[var(--bg-card)] p-3.5 shadow-xs cursor-pointer dark:border-[#252c4d] active:scale-[0.99] transition"
+    >
+      <div className="flex items-start gap-2.5">
+        <WhatIcon icon={wh.icon} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+              {wh.title}
+            </span>
+            <span className="shrink-0 text-[11px] text-slate-400">{formatDate(r.date)}</span>
+          </div>
+          {wh.subtitle && (
+            <p className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate mt-0.5">
+              {wh.subtitle}
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-slate-100 dark:border-[#252c4d] text-xs font-mono font-bold">
+        <span className={wh.amountColor}>{formatRupees(r.amount)}</span>
+        <span className={bal.cls}>{bal.text}</span>
+      </div>
+    </div>
+  );
+});
+
 export function TransactionHistoryPage() {
   const labels = useLabels();
   const [searchParams] = useSearchParams();
@@ -303,39 +518,62 @@ export function TransactionHistoryPage() {
   // Trip detail modal
   const [tripDetailOpen, setTripDetailOpen] = useState<AgencyTxTripDetail | null>(null);
 
-  // Load parties list
-  const loadPartiesList = useCallback(async () => {
-    setListLoading(true);
-    try {
-      const data = await fetchParties({
-        search: listSearch || undefined,
-        role: filterTab === "all" ? undefined : filterTab,
-        outstandingOnly: pendingOnly || undefined,
-      });
-      setParties(data);
-
-      const requestedPartyId = searchParams.get("partyId");
-      if (requestedPartyId && !selectedPartyId) {
-        const found = data.find(
-          (p) =>
-            p.id === requestedPartyId ||
-            p.agencyId === requestedPartyId ||
-            p.driverId === requestedPartyId,
-        );
-        if (found) setSelectedPartyId(found.id);
-      } else if (!selectedPartyId && data.length > 0 && window.innerWidth >= 768) {
-        setSelectedPartyId(data[0].id);
-      }
-    } catch (err: any) {
-      setError(err?.response?.data?.message || "Failed to load people list.");
-    } finally {
-      setListLoading(false);
-    }
-  }, [filterTab, pendingOnly, listSearch, searchParams, selectedPartyId]);
-
+  // Debounce the people-list search so we don't hit the API on every keystroke
+  const [debouncedListSearch, setDebouncedListSearch] = useState("");
   useEffect(() => {
-    loadPartiesList();
-  }, [loadPartiesList]);
+    const t = setTimeout(() => setDebouncedListSearch(listSearch.trim()), 300);
+    return () => clearTimeout(t);
+  }, [listSearch]);
+
+  const selectedPartyIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedPartyIdRef.current = selectedPartyId;
+  }, [selectedPartyId]);
+  const requestedPartyId = searchParams.get("partyId");
+
+  // Select a person AND pick the matching default role view in one state batch
+  // (avoids a second ledger request caused by a follow-up role-tab change).
+  const selectParty = useCallback((p: PartyItem) => {
+    const hasAg = p.roles.includes("agency");
+    const hasDr = p.roles.includes("driver");
+    setRoleViewTab(hasAg && hasDr ? "all" : hasAg ? "agency" : hasDr ? "driver" : "all");
+    setSelectedPartyId(p.id);
+  }, []);
+
+  // Load parties list (re-runs only when filters change, NOT on selection)
+  useEffect(() => {
+    let cancelled = false;
+    fetchParties({
+      search: debouncedListSearch || undefined,
+      role: filterTab === "all" ? undefined : filterTab,
+      outstandingOnly: pendingOnly || undefined,
+    })
+      .then((data) => {
+        if (cancelled) return;
+        setParties(data);
+        if (selectedPartyIdRef.current) return;
+        if (requestedPartyId) {
+          const found = data.find(
+            (p) =>
+              p.id === requestedPartyId ||
+              p.agencyId === requestedPartyId ||
+              p.driverId === requestedPartyId,
+          );
+          if (found) selectParty(found);
+        } else if (data.length > 0 && window.innerWidth >= 768) {
+          selectParty(data[0]);
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) setError(err?.response?.data?.message || "Failed to load people list.");
+      })
+      .finally(() => {
+        if (!cancelled) setListLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filterTab, pendingOnly, debouncedListSearch, requestedPartyId, selectParty]);
 
   // Load ledger when selected party or role view changes
   useEffect(() => {
@@ -389,24 +627,6 @@ export function TransactionHistoryPage() {
     return false;
   }, [selectedParty, ledger]);
 
-  // When switching people or on initial party selection, reset to appropriate default view (dual-role defaults to "Everything")
-  const prevPartyIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!selectedParty) return;
-    if (prevPartyIdRef.current !== selectedPartyId) {
-      prevPartyIdRef.current = selectedPartyId;
-      const hasAg = selectedParty.roles.includes("agency");
-      const hasDr = selectedParty.roles.includes("driver");
-      if (hasAg && hasDr) {
-        setRoleViewTab("all");
-      } else if (hasAg) {
-        setRoleViewTab("agency");
-      } else if (hasDr) {
-        setRoleViewTab("driver");
-      }
-    }
-  }, [selectedPartyId, selectedParty]);
-
   // Left List Aggregates
   const { toGetTotal, toGetCount, toGiveTotal, toGiveCount } = useMemo(() => {
     let toGetSum = 0;
@@ -434,13 +654,14 @@ export function TransactionHistoryPage() {
   }, [parties]);
 
   // Table filtering and search
+  const deferredTableSearch = useDeferredValue(tableSearch);
   const filteredRows = useMemo(() => {
     if (!ledger?.rows) return [];
     let rows = [...ledger.rows];
 
     // Search input
-    if (tableSearch.trim()) {
-      const q = tableSearch.trim().toLowerCase();
+    if (deferredTableSearch.trim()) {
+      const q = deferredTableSearch.trim().toLowerCase();
       rows = rows.filter((r) => {
         const text = [
           r.type,
@@ -461,25 +682,36 @@ export function TransactionHistoryPage() {
     }
 
     return rows;
-  }, [ledger, tableSearch, sortDir]);
+  }, [ledger, deferredTableSearch, sortDir]);
 
-  const handleRowClick = (row: PartyLedgerRow) => {
-    setDrawerRow(row);
-  };
+  // Render rows progressively so large ledgers don't freeze the page
+  const isDesktop = useIsDesktop();
+  const pageResetKey = `${selectedPartyId}|${roleViewTab}|${detailMonth}|${deferredTableSearch}|${sortDir}`;
+  const [pageState, setPageState] = useState({ key: pageResetKey, count: ROWS_PAGE });
+  const visibleCount = pageState.key === pageResetKey ? pageState.count : ROWS_PAGE;
+  const visibleRows = useMemo(
+    () => filteredRows.slice(0, visibleCount),
+    [filteredRows, visibleCount],
+  );
 
-  const handleOpenTripFromDrawer = () => {
-    if (!drawerRow) return;
-    if (drawerRow.refs?.tripId) {
-      setTripDetailOpen({ kind: "vehicle", tripId: drawerRow.refs.tripId });
-    } else if (drawerRow.refs?.agencyTripId) {
-      setTripDetailOpen({
-        kind: "bulk",
-        tripIds: [drawerRow.refs.agencyTripId],
-        agencyId: ledger?.party.agencyId || undefined,
-        agencyName: ledger?.party.displayName,
-      });
-    }
-  };
+  const handleRowClick = useCallback(
+    (row: PartyLedgerRow) => {
+      // Trip rows open the full trip modal directly; money entries open a centered modal.
+      if (row.refs?.tripId) {
+        setTripDetailOpen({ kind: "vehicle", tripId: row.refs.tripId });
+      } else if (row.refs?.agencyTripId) {
+        setTripDetailOpen({
+          kind: "bulk",
+          tripIds: [row.refs.agencyTripId],
+          agencyId: ledger?.party.agencyId || undefined,
+          agencyName: ledger?.party.displayName,
+        });
+      } else {
+        setDrawerRow(row);
+      }
+    },
+    [ledger],
+  );
 
   // Hero Card Data
   const heroData = useMemo(() => {
@@ -698,7 +930,7 @@ export function TransactionHistoryPage() {
 
         {/* People List */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-[#252c4d]">
-          {listLoading ? (
+          {listLoading && parties.length === 0 ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin text-indigo-500" />
             </div>
@@ -707,63 +939,16 @@ export function TransactionHistoryPage() {
               No people found matching your criteria.
             </div>
           ) : (
-            parties.map((p, idx) => {
-              const isSelected = p.id === selectedPartyId;
-              const hasAgency = p.roles.includes("agency");
-              const hasDriver = p.roles.includes("driver");
-
-              return (
-                <div
-                  key={p.id}
-                  onClick={() => setSelectedPartyId(p.id)}
-                  className={`flex items-center justify-between p-3.5 cursor-pointer transition ${
-                    isSelected
-                      ? "bg-indigo-50/70 dark:bg-[#242a57]"
-                      : "hover:bg-[var(--bg-main)]"
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                      style={{ backgroundColor: avatarColor(idx) }}
-                    >
-                      {initials(p.name)}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
-                          {p.name}
-                        </span>
-                        {hasAgency && hasDriver ? (
-                          <span className="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.2 text-[10px] font-bold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                            {labels.roleDual}
-                          </span>
-                        ) : hasAgency ? (
-                          <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.2 text-[10px] font-bold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                            {labels.roleAgency}
-                          </span>
-                        ) : (
-                          <span className="shrink-0 rounded-full bg-purple-100 px-1.5 py-0.2 text-[10px] font-bold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
-                            {labels.roleDriver}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate">
-                        {p.phone || "No phone"}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 text-right">
-                    <span
-                      className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${p.balance.pillCls}`}
-                    >
-                      {p.balance.pillText}
-                    </span>
-                  </div>
-                </div>
-              );
-            })
+            parties.map((p, idx) => (
+              <PartyListRow
+                key={p.id}
+                party={p}
+                index={idx}
+                isSelected={p.id === selectedPartyId}
+                onSelect={selectParty}
+                labels={labels}
+              />
+            ))
           )}
         </div>
       </div>
@@ -1103,132 +1288,53 @@ export function TransactionHistoryPage() {
                 </div>
               ) : (
                 <>
-                  {/* Desktop Table View (>= 768px) */}
-                  <div className="hidden md:block overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-xs dark:border-[#252c4d]">
-                    <table className="w-full border-collapse text-left text-sm">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-[var(--bg-main)] text-xs font-bold text-slate-500 dark:border-[#252c4d] dark:text-[#8d94b8]">
-                          <th className="px-4 py-3 w-32">Date</th>
-                          <th className="px-4 py-3">What happened</th>
-                          <th className="px-4 py-3 text-right w-36">Amount</th>
-                          <th className="px-4 py-3 text-right w-44">Balance</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-[#252c4d]">
-                        {filteredRows.map((r) => {
-                          const wh = parseWhatHappened(r);
-                          const bal = getRowBalanceText(r.runningBalance, roleViewTab);
-
-                          return (
-                            <tr
+                  {isDesktop ? (
+                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-xs dark:border-[#252c4d]">
+                      <table className="w-full table-fixed border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-[var(--bg-main)] text-xs font-bold text-slate-500 dark:border-[#252c4d] dark:text-[#8d94b8]">
+                            <th className="w-[104px] px-4 py-3">Date</th>
+                            <th className="px-4 py-3">What happened</th>
+                            <th className="w-[112px] px-4 py-3 text-right">Amount</th>
+                            <th className="w-[168px] px-4 py-3 text-right">Balance</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#252c4d]">
+                          {visibleRows.map((r) => (
+                            <LedgerTableRow
                               key={r.id}
-                              onClick={() => handleRowClick(r)}
-                              className="cursor-pointer hover:bg-slate-50/70 dark:hover:bg-[#202646] transition"
-                            >
-                              {/* 1. Date */}
-                              <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-700 dark:text-[#c8cce8] font-medium">
-                                <div>{formatDate(r.date)}</div>
-                                {formatTime(r.date) !== "—" && (
-                                  <div className="text-[11px] text-slate-400 dark:text-[#8d94b8]">
-                                    {formatTime(r.date)}
-                                  </div>
-                                )}
-                              </td>
-
-                              {/* 2. What happened */}
-                              <td className="px-4 py-3.5">
-                                <div className="flex items-start gap-2.5">
-                                  <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#a5b4fc]">
-                                    {wh.icon === "car" ? (
-                                      <Car className="h-3.5 w-3.5" />
-                                    ) : wh.icon === "down" ? (
-                                      <ArrowDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                    ) : (
-                                      <ArrowUp className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                                    )}
-                                  </div>
-                                  <div className="min-w-0">
-                                    <div className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
-                                      {wh.title}
-                                    </div>
-                                    {wh.subtitle && (
-                                      <div className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate">
-                                        {wh.subtitle}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* 3. Amount */}
-                              <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono font-bold text-sm">
-                                <span className={wh.amountColor}>
-                                  {formatRupees(r.amount)}
-                                </span>
-                              </td>
-
-                              {/* 4. Balance */}
-                              <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono font-bold text-xs sm:text-sm">
-                                <span className={bal.cls}>{bal.text}</span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Mobile 2-Line Card View (< 768px) */}
-                  <div className="md:hidden space-y-2">
-                    {filteredRows.map((r) => {
-                      const wh = parseWhatHappened(r);
-                      const bal = getRowBalanceText(r.runningBalance, roleViewTab);
-
-                      return (
-                        <div
+                              row={r}
+                              roleViewTab={roleViewTab}
+                              onClick={handleRowClick}
+                            />
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {visibleRows.map((r) => (
+                        <LedgerCardRow
                           key={r.id}
-                          onClick={() => handleRowClick(r)}
-                          className="rounded-xl border border-slate-200 bg-[var(--bg-card)] p-3.5 shadow-xs cursor-pointer dark:border-[#252c4d] active:scale-[0.99] transition"
-                        >
-                          {/* Line 1: Date + What happened */}
-                          <div className="flex items-start gap-2.5">
-                            <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#a5b4fc]">
-                              {wh.icon === "car" ? (
-                                <Car className="h-3.5 w-3.5" />
-                              ) : wh.icon === "down" ? (
-                                <ArrowDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                              ) : (
-                                <ArrowUp className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                              )}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-xs text-slate-900 dark:text-white truncate">
-                                  {wh.title}
-                                </span>
-                                <span className="shrink-0 text-[11px] text-slate-400">
-                                  {formatDate(r.date)}
-                                </span>
-                              </div>
-                              {wh.subtitle && (
-                                <p className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate mt-0.5">
-                                  {wh.subtitle}
-                                </p>
-                              )}
-                            </div>
-                          </div>
+                          row={r}
+                          roleViewTab={roleViewTab}
+                          onClick={handleRowClick}
+                        />
+                      ))}
+                    </div>
+                  )}
 
-                          {/* Line 2: Amount & Balance */}
-                          <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-slate-100 dark:border-[#252c4d] text-xs font-mono font-bold">
-                            <span className={wh.amountColor}>
-                              {formatRupees(r.amount)}
-                            </span>
-                            <span className={bal.cls}>{bal.text}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  {visibleCount < filteredRows.length && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPageState({ key: pageResetKey, count: visibleCount + ROWS_PAGE })
+                      }
+                      className="mx-auto block rounded-lg border border-slate-200 bg-[var(--bg-card)] px-4 py-2 text-xs font-bold text-indigo-600 hover:bg-slate-50 dark:border-[#252c4d] dark:text-[#a5b4fc]"
+                    >
+                      Show more ({filteredRows.length - visibleCount} remaining)
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -1239,13 +1345,13 @@ export function TransactionHistoryPage() {
       {/* ── Slide-Over Row Details Drawer ─────────────────── */}
       {drawerRow && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs transition"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs transition"
           role="dialog"
           aria-modal="true"
           onClick={() => setDrawerRow(null)}
         >
           <div
-            className="flex h-full w-full max-w-md flex-col bg-[var(--bg-card)] shadow-2xl border-l border-slate-200 dark:border-[#252c4d]"
+            className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-2xl dark:border-[#252c4d]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drawer Header */}
@@ -1316,18 +1422,6 @@ export function TransactionHistoryPage() {
                     <span className="font-mono font-medium text-slate-900 dark:text-white">
                       {formatRupees((drawerRow as any).driverExpenses)}
                     </span>
-                  </div>
-                )}
-
-                {drawerRow.refs && (drawerRow.refs.tripId || drawerRow.refs.agencyTripId) && (
-                  <div className="pt-2">
-                    <button
-                      type="button"
-                      onClick={handleOpenTripFromDrawer}
-                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/50 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300"
-                    >
-                      <span>View full trip details</span>
-                    </button>
                   </div>
                 )}
 

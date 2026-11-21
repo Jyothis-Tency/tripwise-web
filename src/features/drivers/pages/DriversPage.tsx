@@ -8,6 +8,9 @@ import { DriverDetail } from "../components/DriverDetail";
 import { AddDriverModal } from "../components/AddDriverModal";
 import { EditDriverModal } from "../components/EditDriverModal";
 import { EmptyState } from "../../../components/ui/EmptyState";
+import { PartiesPanel } from "../components/PartiesPanel";
+import { ConvertPartyModal } from "../components/ConvertPartyModal";
+import { driverDisplayName } from "../components/DriverCard";
 import {
   loadDriversUi,
   saveDriversUi,
@@ -19,6 +22,18 @@ export default function DriversPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const driverParam = searchParams.get("driver");
   const tabParam = searchParams.get("tab");
+  const viewParam = searchParams.get("view");
+  // "both" is a legacy value: Driver + Agency people now live in the Agency list.
+  const view: "driver" | "agency" =
+    viewParam === "agency" || viewParam === "both" ? "agency" : "driver";
+
+  const setView = (v: "driver" | "agency") => {
+    const next = new URLSearchParams(searchParams);
+    if (v === "driver") next.delete("view");
+    else next.set("view", v);
+    setSearchParams(next, { replace: true });
+  };
+
 
   const initialDriverId = driverParam || savedUi.selectedDriverId;
   const initialTab: DriverDetailTabId =
@@ -34,11 +49,11 @@ export default function DriversPage() {
   const [blockFilter, setBlockFilter] = useState<DriverBlockFilter>(
     savedUi.blockFilter,
   );
-  const [typeFilter, setTypeFilter] = useState<"all" | "fleet" | "bulk">("fleet");
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [detailTab, setDetailTab] = useState<DriverDetailTabId>(initialTab);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
+  const [convertingDriver, setConvertingDriver] = useState<Driver | null>(null);
   const selectedIdRef = useRef<string | null>(initialDriverId);
 
   const loadDrivers = useCallback(async () => {
@@ -80,10 +95,6 @@ export default function DriversPage() {
     if (idx >= 0) {
       setSelectedIdx(idx);
       selectedIdRef.current = driverParam;
-      const target = drivers[idx];
-      if (target && isBulkDriver(target)) {
-        setTypeFilter("bulk");
-      }
     }
   }, [driverParam, drivers, loading]);
 
@@ -102,14 +113,11 @@ export default function DriversPage() {
     });
   }, [search, blockFilter, selectedIdx, detailTab, drivers]);
 
-  const fleetCount = useMemo(() => drivers.filter((d) => !isBulkDriver(d)).length, [drivers]);
-  const bulkCount = useMemo(() => drivers.filter((d) => isBulkDriver(d)).length, [drivers]);
-
-  const filteredDrivers = useMemo(() => {
-    if (typeFilter === "fleet") return drivers.filter((d) => !isBulkDriver(d));
-    if (typeFilter === "bulk") return drivers.filter((d) => isBulkDriver(d));
-    return drivers;
-  }, [drivers, typeFilter]);
+  // Bulk/guest drivers are Agency + Driver now; they appear in the Agency list.
+  const filteredDrivers = useMemo(
+    () => drivers.filter((d) => !isBulkDriver(d)),
+    [drivers],
+  );
 
   const selectedDriver = useMemo(() => {
     if (selectedIdRef.current) {
@@ -154,18 +162,57 @@ export default function DriversPage() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[var(--bg-main)]">
-      {/* Page header — Stitch top */}
-      <div className="hidden shrink-0 items-end justify-between border-b border-slate-200/80 px-5 py-4 sm:flex sm:px-7 dark:border-[#1e2638]">
-        <div>
+      {/* Page header */}
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b border-slate-200/80 px-5 py-3 sm:px-7 sm:py-4 dark:border-[#1e2638]">
+        <div className="hidden sm:block">
           <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-[#eef0ff]">
-            Drivers
+            Drivers &amp; Agencies
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8d94b8]">
-            Manage your team, logins and documents
+            Manage your team, agencies, logins and documents
           </p>
+        </div>
+
+        {/* View slider: Driver / Agency */}
+        <div
+          role="tablist"
+          aria-label="Switch between drivers and agencies"
+          className="relative grid w-full grid-cols-2 rounded-xl bg-[var(--bg-card)] p-1 shadow-sm ring-1 ring-slate-200 sm:w-[280px] dark:ring-[#252c4d]"
+        >
+          <span
+            aria-hidden
+            className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/2)] rounded-[9px] bg-gradient-to-br from-indigo-600 to-violet-600 shadow transition-transform duration-200 ease-out"
+            style={{
+              transform: `translateX(${view === "driver" ? 0 : 100}%)`,
+            }}
+          />
+          {(
+            [
+              { v: "driver" as const, label: "Driver" },
+              { v: "agency" as const, label: "Agency" },
+            ] as const
+          ).map(({ v, label }) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              onClick={() => setView(v)}
+              className={`relative z-10 rounded-[9px] py-2 text-xs font-bold transition-colors ${
+                view === v
+                  ? "text-white"
+                  : "text-slate-500 hover:text-slate-800 dark:text-[#8d94b8] dark:hover:text-[#eef0ff]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
+      {view !== "driver" ? (
+        <PartiesPanel />
+      ) : (
       <div className="flex min-h-0 flex-1 gap-0 p-0 sm:gap-5 sm:p-5 sm:pt-4">
         {/* Left: Driver list card */}
         <section
@@ -222,29 +269,6 @@ export default function DriversPage() {
                 </button>
               ))}
             </div>
-
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-main)] p-1 text-[11px]">
-              {(
-                [
-                  { v: "all" as const, label: `All (${drivers.length})` },
-                  { v: "fleet" as const, label: `Fleet (${fleetCount})` },
-                  { v: "bulk" as const, label: `Bulk (${bulkCount})` },
-                ] as const
-              ).map(({ v, label }) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setTypeFilter(v)}
-                  className={`rounded-[9px] py-1 font-semibold transition ${
-                    typeFilter === v
-                      ? "bg-[var(--bg-card)] font-bold text-indigo-600 shadow-sm dark:text-[#a5b4fc]"
-                      : "text-slate-500 hover:text-slate-800 dark:text-[#8d94b8] dark:hover:text-[#eef0ff]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
           </div>
 
           <div className="flex-1 space-y-2 overflow-y-auto p-3">
@@ -255,21 +279,13 @@ export default function DriversPage() {
                   className="h-[64px] animate-pulse rounded-[14px] bg-slate-100 dark:bg-white/5"
                 />
               ))
-            ) : drivers.length === 0 ? (
+            ) : filteredDrivers.length === 0 ? (
               <EmptyState
                 icon={
                   <Users className="h-8 w-8 text-slate-300 dark:text-slate-600" />
                 }
                 title="No drivers found"
                 description="Try another name or switch the filter above."
-              />
-            ) : filteredDrivers.length === 0 ? (
-              <EmptyState
-                icon={
-                  <Users className="h-8 w-8 text-slate-300 dark:text-slate-600" />
-                }
-                title={`No ${typeFilter === "fleet" ? "fleet" : typeFilter === "bulk" ? "bulk" : ""} drivers found`}
-                description="Switch between Fleet, Bulk, or All above."
               />
             ) : (
               filteredDrivers.map((d, i) => (
@@ -310,6 +326,7 @@ export default function DriversPage() {
                 onTabChange={handleDetailTabChange}
                 onBack={clearSelection}
                 onEdit={() => setEditingDriver(selectedDriver)}
+                onConvert={() => setConvertingDriver(selectedDriver)}
                 onBlockChange={() => loadDrivers()}
                 onUpdated={() => loadDrivers()}
               />
@@ -327,12 +344,26 @@ export default function DriversPage() {
           )}
         </section>
       </div>
+      )}
 
       {showAddModal && (
         <AddDriverModal
           onClose={() => setShowAddModal(false)}
           onSuccess={() => {
             setShowAddModal(false);
+            loadDrivers();
+          }}
+        />
+      )}
+      {convertingDriver && (
+        <ConvertPartyModal
+          kind="driver-to-agency"
+          name={driverDisplayName(convertingDriver)}
+          phone={convertingDriver.phone || ""}
+          driverId={convertingDriver._id}
+          onClose={() => setConvertingDriver(null)}
+          onSuccess={() => {
+            setConvertingDriver(null);
             loadDrivers();
           }}
         />

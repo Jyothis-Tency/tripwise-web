@@ -14,6 +14,7 @@ import { GuestBulkEntryPage } from "./features/guest-bulk/pages/GuestBulkEntryPa
 import { HistoryPage } from "./features/history/pages/HistoryPage";
 import { HistoryPayoutPage } from "./features/history/pages/HistoryPayoutPage";
 // import { CashInCashOutPage } from './features/cash-in-cash-out/pages/CashInCashOutPage';
+import { AccountsPage } from "./features/accounts/pages/AccountsPage";
 import { TransactionPage } from "./features/transactions/pages/TransactionPage";
 import { TransactionHistoryPage } from "./features/transactions/pages/TransactionHistoryPage";
 import DriversPage from "./features/drivers/pages/DriversPage";
@@ -85,6 +86,7 @@ function App() {
           path="pay-in-pay-out"
           element={<Navigate to="/transaction" replace />}
         />
+        <Route path="accounts" element={<AccountsPage />} />
         <Route path="transaction" element={<TransactionPage />} />
         <Route
           path="transaction-history"

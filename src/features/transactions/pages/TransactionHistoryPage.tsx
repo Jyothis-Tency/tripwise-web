@@ -493,7 +493,6 @@ export function TransactionHistoryPage() {
 
   // Left pane filters
   const [filterTab, setFilterTab] = useState<PartyFilterTab>("all");
-  const [pendingOnly, setPendingOnly] = useState(false);
   const [listSearch, setListSearch] = useState("");
 
   // Selected party
@@ -546,7 +545,6 @@ export function TransactionHistoryPage() {
     fetchParties({
       search: debouncedListSearch || undefined,
       role: filterTab === "all" ? undefined : filterTab,
-      outstandingOnly: pendingOnly || undefined,
     })
       .then((data) => {
         if (cancelled) return;
@@ -573,7 +571,7 @@ export function TransactionHistoryPage() {
     return () => {
       cancelled = true;
     };
-  }, [filterTab, pendingOnly, debouncedListSearch, requestedPartyId, selectParty]);
+  }, [filterTab, debouncedListSearch, requestedPartyId, selectParty]);
 
   // Load ledger when selected party or role view changes
   useEffect(() => {
@@ -626,32 +624,6 @@ export function TransactionHistoryPage() {
     }
     return false;
   }, [selectedParty, ledger]);
-
-  // Left List Aggregates
-  const { toGetTotal, toGetCount, toGiveTotal, toGiveCount } = useMemo(() => {
-    let toGetSum = 0;
-    let toGetC = 0;
-    let toGiveSum = 0;
-    let toGiveC = 0;
-
-    for (const p of parties) {
-      const net = p.balance?.netBalance || 0;
-      if (net > 0.01) {
-        toGetSum += net;
-        toGetC++;
-      } else if (net < -0.01) {
-        toGiveSum += Math.abs(net);
-        toGiveC++;
-      }
-    }
-
-    return {
-      toGetTotal: toGetSum,
-      toGetCount: toGetC,
-      toGiveTotal: toGiveSum,
-      toGiveCount: toGiveC,
-    };
-  }, [parties]);
 
   // Table filtering and search
   const deferredTableSearch = useDeferredValue(tableSearch);
@@ -869,7 +841,7 @@ export function TransactionHistoryPage() {
             />
           </div>
 
-          {/* Filter Chips: All · Agencies · Drivers · Pending only */}
+          {/* Filter Chips: All · Agencies · Drivers */}
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -904,27 +876,6 @@ export function TransactionHistoryPage() {
             >
               {labels.drivers}
             </button>
-            <button
-              type="button"
-              onClick={() => setPendingOnly((p) => !p)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                pendingOnly
-                  ? "bg-amber-600 text-white"
-                  : "border border-dashed border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-[#384069] dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
-              }`}
-            >
-              {labels.pendingOnly}
-            </button>
-          </div>
-
-          {/* Two Header Aggregates */}
-          <div className="mt-3 grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-[#252c4d] text-[11px]">
-            <div className="text-amber-700 dark:text-amber-400 font-bold truncate">
-              {labels.toGetSummary(formatRupees(toGetTotal), toGetCount)}
-            </div>
-            <div className="text-indigo-600 dark:text-indigo-400 font-bold truncate text-right">
-              {labels.toGiveSummary(formatRupees(toGiveTotal), toGiveCount)}
-            </div>
           </div>
         </div>
 

@@ -53,7 +53,7 @@ const navSections: NavSection[] = [
     items: [
       { label: "P&L", path: "/pl", icon: TrendingUp },
       { label: "Expenses", path: "/expenses", icon: Receipt },
-      { label: "Accounts", path: "/accounts", icon: Landmark },
+      { label: "Accounts (Testing)", path: "/accounts", icon: Landmark },
       { label: "Transaction", path: "/transaction", icon: Wallet },
       {
         label: "Transaction History",

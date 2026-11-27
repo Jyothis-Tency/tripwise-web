@@ -238,13 +238,13 @@ export function downloadAgencyTransactionHistoryPdf(
 
   const summaryBits: string[] = [];
   if (options.sections.grandTotal) {
-    summaryBits.push(`Grand total: ${fmtCurrency(options.summary.grandTotal)}`);
+    summaryBits.push(`Total Billed: ${fmtCurrency(options.summary.grandTotal)}`);
   }
   if (options.sections.paid) {
-    summaryBits.push(`Paid (Received): ${fmtCurrency(options.summary.paid)}`);
+    summaryBits.push(`Received: ${fmtCurrency(options.summary.paid)}`);
   }
   if (options.sections.remaining) {
-    summaryBits.push(`Remaining: ${fmtCurrency(options.summary.remaining)}`);
+    summaryBits.push(`Outstanding: ${fmtCurrency(options.summary.remaining)}`);
   }
   if (summaryBits.length) {
     ensureSpace(14);

@@ -1,93 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
+  ArrowDown,
   ArrowLeft,
-  FileDown,
+  ArrowUp,
+  Building2,
+  Car,
+  ChevronDown,
+  ChevronRight,
   Loader2,
   Plus,
-  RefreshCw,
   Search,
-  Settings2,
-  Wallet,
   X,
 } from "lucide-react";
 import {
-  fetchAllAgencies,
-  fetchDrivers,
-  fetchCashInCashOutAgencyDetail,
-  fetchCashInCashOutDriverDetail,
-  type Agency,
-  type AgencyCashInCashOutDetail,
-  type Driver,
-  type DriverCashInCashOutDetail,
+  fetchParties,
+  fetchPartyLedger,
+  type PartyItem,
+  type PartyLedgerResponse,
+  type PartyLedgerRow,
 } from "../api";
-import {
-  loadCashInCashOutUi,
-  saveCashInCashOutUi,
-  type CashInCashOutDetailTabId,
-  type CashInCashOutTabId,
-} from "../../cash-in-cash-out/cashInCashOutUiStorage";
-import { formatAgencyLabel } from "../../../lib/agencyDisplay";
-import {
-  agencyNetGrandTotal,
-  agencyNetRemaining,
-} from "../agencyLedgerMetrics";
-import {
-  buildAgencyTxRows,
-  type AgencyTxTripDetail,
-  type AgencyTxType,
-} from "../agencyTxRows";
-import { sumVehicleAgencyCost } from "../vehicleAgencyLedgerMargin";
 import { AgencyTxTripDetailModal } from "../components/AgencyTxTripDetailModal";
-import {
-  downloadAgencyTransactionHistoryPdf,
-  type AgencyTxPdfColumnVisibility,
-  type AgencyTxPdfSectionVisibility,
-} from "../agencyTransactionHistoryPdf";
-import { DatePicker } from "../../../components/ui/DatePicker";
+import type { AgencyTxTripDetail } from "../agencyTxRows";
 import { todayIsoInAppTz } from "../../../lib/datePickerUtils";
 import { APP_TIMEZONE } from "../../../lib/timePickerUtils";
-import { authApi } from "../../auth/api";
-import { useAuth } from "../../../hooks/useAuth";
+import {
+  formatPaymentMethod,
+  formatRupees,
+  useLabels,
+} from "../labels.en";
 
-type EntityTab = CashInCashOutTabId;
-type DetailTabId = CashInCashOutDetailTabId;
+type PartyFilterTab = "all" | "agency" | "driver";
+type RoleViewTab = "all" | "agency" | "driver";
 type SortDir = "desc" | "asc";
-type AgencyTypeFilter = "all" | AgencyTxType;
-type DriverTypeFilter = "all" | "Vehicle" | "Bulk" | "Salary" | "Advance";
-type TypeFilter = AgencyTypeFilter | DriverTypeFilter;
-
-type TxRow = {
-  id: string;
-  date: string | null;
-  amount: number;
-  /** Display label in Type column */
-  type: AgencyTxType | "Salary" | "Advance";
-  /** Controls +/- amount color (money toward vs away from entity books) */
-  flow: "in" | "out";
-  method: string;
-  notes: string;
-  sortTime: number;
-  tripDetail?: AgencyTxTripDetail;
-};
-
-function txTypeBadgeClass(type: string): string {
-  switch (type) {
-    case "Bulk":
-      return "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]";
-    case "Vehicle":
-      return "bg-sky-50 text-sky-700 dark:bg-[#0c2a3a] dark:text-[#7dd3fc]";
-    case "Salary":
-    case "Cash in":
-      return "bg-emerald-50 text-emerald-700 dark:bg-[#0d3325] dark:text-[#34d399]";
-    case "Advance":
-      return "bg-amber-50 text-amber-800 dark:bg-[#3d2e12] dark:text-[#fcd34d]";
-    case "Cash out":
-      return "bg-amber-50 text-amber-800 dark:bg-[#3d2e12] dark:text-[#fcd34d]";
-    default:
-      return "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
-  }
-}
 
 const AVATAR_COLORS = [
   "#4f46e5",
@@ -99,16 +44,11 @@ const AVATAR_COLORS = [
   "#db2777",
 ];
 
-function fmtCurrency(n: number) {
-  return `₹${Math.abs(n).toLocaleString("en-IN", {
-    maximumFractionDigits: 0,
-  })}`;
-}
-
-/** Card amounts without a leading + (minus only when negative). */
-function fmtCardCurrency(n: number) {
-  if (n < 0) return `−${fmtCurrency(n)}`;
-  return fmtCurrency(n);
+function isDateOnlyString(raw: string) {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(raw) ||
+    /^\d{1,2}[-/]\d{1,2}[-/]\d{4}$/.test(raw)
+  );
 }
 
 function parseSafeDate(date: string | null | undefined): Date | null {
@@ -116,7 +56,6 @@ function parseSafeDate(date: string | null | undefined): Date | null {
   const raw = String(date).trim();
   if (!raw) return null;
 
-  // DD-MM-YYYY or DD/MM/YYYY
   const dmy = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
   if (dmy) {
     const day = parseInt(dmy[1], 10);
@@ -126,7 +65,6 @@ function parseSafeDate(date: string | null | undefined): Date | null {
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
-  // YYYY-MM-DD or YYYY/MM/DD
   const ymd = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
   if (ymd) {
     const year = parseInt(ymd[1], 10);
@@ -140,82 +78,38 @@ function parseSafeDate(date: string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function mongoIdTime(id?: string) {
-  if (!id || !/^[a-f0-9]{24}$/i.test(id)) return 0;
-  return parseInt(id.slice(0, 8), 16) * 1000;
-}
-
-function sortTime(date?: string | null, id?: string) {
-  if (date) {
-    const d = parseSafeDate(date);
-    if (d && !Number.isNaN(d.getTime())) return d.getTime();
-  }
-  return mongoIdTime(id);
-}
-
-function isDateOnlyString(raw: string) {
-  return (
-    /^\d{4}-\d{2}-\d{2}$/.test(raw) ||
-    /^\d{1,2}[-/]\d{1,2}[-/]\d{4}$/.test(raw)
-  );
-}
-
 function formatDate(d?: string | null) {
   if (!d) return "—";
   const raw = String(d).trim();
   if (!raw) return "—";
-  // Calendar-only strings: keep the written day (no TZ shift).
   if (isDateOnlyString(raw)) {
     const x = parseSafeDate(raw);
     if (!x || Number.isNaN(x.getTime())) return "—";
     return x.toLocaleDateString("en-IN", {
-      day: "numeric",
+      day: "2-digit",
       month: "short",
-      year: "numeric",
     });
   }
-  // Absolute instants → Indian calendar day.
   const x = new Date(raw);
   if (Number.isNaN(x.getTime())) return "—";
   return x.toLocaleDateString("en-IN", {
-    timeZone: APP_TIMEZONE,
-    day: "numeric",
+    day: "2-digit",
     month: "short",
-    year: "numeric",
+    timeZone: APP_TIMEZONE,
   });
 }
 
 function formatTime(d?: string | null) {
   if (!d) return "—";
   const raw = String(d).trim();
-  if (!raw) return "—";
-  // No wall-clock time on date-only values.
-  if (isDateOnlyString(raw)) return "—";
-  if (!/T|\d:\d/.test(raw)) return "—";
+  if (!raw || isDateOnlyString(raw)) return "—";
   const x = new Date(raw);
   if (Number.isNaN(x.getTime())) return "—";
   return x.toLocaleTimeString("en-IN", {
-    timeZone: APP_TIMEZONE,
     hour: "2-digit",
     minute: "2-digit",
-  });
-}
-
-function formatMonth(d?: string | null) {
-  if (!d) return "—";
-  const raw = String(d).trim();
-  if (!raw) return "—";
-  if (isDateOnlyString(raw)) {
-    const x = parseSafeDate(raw);
-    if (!x || Number.isNaN(x.getTime())) return "—";
-    return x.toLocaleString("en-IN", { month: "short", year: "numeric" });
-  }
-  const x = new Date(raw);
-  if (Number.isNaN(x.getTime())) return "—";
-  return x.toLocaleString("en-IN", {
+    hour12: true,
     timeZone: APP_TIMEZONE,
-    month: "short",
-    year: "numeric",
   });
 }
 
@@ -232,7 +126,7 @@ function monthOptions() {
     }
     const value = `${year}-${String(month).padStart(2, "0")}`;
     const label = new Date(year, month - 1, 1).toLocaleString("en-IN", {
-      month: "long",
+      month: "short",
       year: "numeric",
     });
     opts.push({ value, label });
@@ -241,12 +135,6 @@ function monthOptions() {
 }
 
 const MONTH_OPTIONS = monthOptions();
-
-function driverName(d: Driver) {
-  const full = (d as { fullName?: string }).fullName?.trim();
-  if (full) return full;
-  return `${d.firstName ?? ""} ${d.lastName ?? ""}`.trim() || "Driver";
-}
 
 function initials(name: string) {
   return name
@@ -262,1696 +150,1302 @@ function avatarColor(index: number) {
   return AVATAR_COLORS[Math.abs(index) % AVATAR_COLORS.length];
 }
 
-function buildDriverTxRows(detail: DriverCashInCashOutDetail): TxRow[] {
-  const tables = detail?.tables;
-  if (!tables) return [];
-
-  const vehicle = (tables.vehicleTrips ?? [])
-    .filter((t) => Number(t.driverSalary) > 0)
-    .map((t) => {
-      const route = [t.from, t.to].filter(Boolean).join(" → ");
-      const tripLabel = t.tripNumber ? `Trip ${t.tripNumber}` : "Vehicle trip";
-      const bata = Number(t.driverBata ?? t.driverSalary ?? 0);
-      const personal = Number(t.personalExpense ?? 0);
-      const breakdownText =
-        t.driverBata != null || t.personalExpense != null
-          ? ` (driver bata: ${bata}, personal expense: ${personal}, bulk amount: 0)`
-          : "";
-      return {
-        id: `vehicle-${t._id}`,
-        date: t.date,
-        amount: Number(t.driverSalary) || 0,
-        type: "Vehicle" as const,
-        flow: "in" as const,
-        method: "—",
-        notes: [tripLabel, route, `Trip bata${breakdownText}`].filter(Boolean).join(" · "),
-        sortTime: sortTime(t.date, t._id),
-        tripDetail: { kind: "vehicle" as const, tripId: String(t._id) },
-      };
-    });
-
-  const bulkTrips = (tables.bulkTripsAdvance ?? [])
-    .filter((t) => Number(t.advancePaid) > 0)
-    .map((t) => {
-      const agency = t.agencyName?.trim() || "Agency";
-      const vehicleNum = t.vehicleNumber?.trim() || "Vehicle";
-      const adv = Number(t.advancePaid) || 0;
-      return {
-        id: `bulk-trip-${t._id}`,
-        date: t.date,
-        amount: adv,
-        type: "Bulk" as const,
-        flow: "in" as const,
-        method: "—",
-        notes: [agency, vehicleNum, `Bulk advance (driver bata: 0, personal expense: 0, bulk amount: ${adv})`].filter(Boolean).join(" · "),
-        sortTime: sortTime(t.date, t._id),
-        tripDetail: {
-          kind: "bulk" as const,
-          tripIds: [String(t._id)],
-          agencyId: t.agencyId,
-          agencyName: t.agencyName,
-        },
-      };
-    });
-
-  const bata = (tables.salaryPayments ?? []).map((r) => ({
-    id: `salary-${r._id}`,
-    date: r.date,
-    amount: Number(r.amount) || 0,
-    type: "Salary" as const,
-    flow: "out" as const,
-    method: "—",
-    notes: r.notes || "Salary / bata",
-    sortTime: sortTime(r.date, r._id),
-  }));
-
-  const advances = (tables.advanceLedger ?? []).map((r) => ({
-    id: `adv-${r._id}`,
-    date: r.date,
-    amount: Number(r.amount) || 0,
-    type: "Advance" as const,
-    flow: "out" as const,
-    method: "—",
-    notes: r.notes || "Advance",
-    sortTime: sortTime(r.date, r._id),
-  }));
-
-  const bulk = (tables.bulkAdvancePayouts ?? []).map((r) => ({
-    id: `bulk-${r._id}`,
-    date: r.paymentDate,
-    amount: Number(r.amount) || 0,
-    type: "Salary" as const,
-    flow: "out" as const,
-    method: r.paymentMethod || "—",
-    notes: r.notes?.trim() || "Salary",
-    sortTime: sortTime(r.paymentDate, r._id),
-  }));
-
-  return [...vehicle, ...bulkTrips, ...bata, ...advances, ...bulk];
-}
-
-function apiErrMessage(err: unknown, fallback: string): string {
-  if (!err || typeof err !== "object") return fallback;
-  const ax = err as {
-    code?: string;
-    name?: string;
-    response?: { status?: number; data?: { message?: string } };
-    message?: string;
-  };
-  if (ax.code === "ERR_CANCELED" || ax.name === "CanceledError") return "";
-  const status = ax.response?.status;
-  const msg = ax.response?.data?.message?.trim();
-  if (status === 404) return msg || "Record not found.";
-  if (status === 403) return msg || "You don’t have access to this record.";
-  if (msg) return msg;
-  return fallback;
-}
-
-function inDateRange(date: string | null, from: string, to: string) {
-  if (!from && !to) return true;
-  if (!date) return false;
-  const d = parseSafeDate(date);
-  if (!d || Number.isNaN(d.getTime())) return false;
-  const t = d.getTime();
-  if (from) {
-    const start = parseSafeDate(from);
-    if (start) {
-      start.setHours(0, 0, 0, 0);
-      if (t < start.getTime()) return false;
-    }
-  }
-  if (to) {
-    const end = parseSafeDate(to);
-    if (end) {
-      end.setHours(23, 59, 59, 999);
-      if (t > end.getTime()) return false;
-    }
-  }
-  return true;
-}
-
-function monthKeyFromTripDate(date: string | null): string | null {
-  if (!date) return null;
-  const s = String(date).trim();
-  if (!s) return null;
-  // Pure calendar date → written month.
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s.slice(0, 7);
-  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (dmy) {
-    return `${dmy[3]}-${String(Number(dmy[2])).padStart(2, "0")}`;
-  }
-  // Instants (incl. ISO with time) → IST calendar month.
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return null;
-  return d
-    .toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE })
-    .slice(0, 7);
-}
-
-/** Month filter for the transactions table only (`YYYY-MM` or all_time). */
-function inDetailMonth(date: string | null, month: string) {
-  if (!month || month === "all_time") return true;
-  return monthKeyFromTripDate(date) === month;
-}
-
-function NotesPreviewDialog({
-  title,
-  body,
-  onClose,
-}: {
+interface WhatHappenedInfo {
+  icon: "car" | "bulk" | "down" | "up";
   title: string;
-  body: string;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="notes-preview-title"
-      onClick={onClose}
-    >
-      <div
-        className="max-h-[min(70vh,420px)] w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-xl dark:border-[#252c4d]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-[#252c4d]">
-          <h3
-            id="notes-preview-title"
-            className="text-sm font-bold text-slate-800 dark:text-[#eef0ff]"
-          >
-            {title}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-[#252c4d]"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="max-h-[min(60vh,360px)] overflow-y-auto px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap text-slate-700 dark:text-[#c8cce8]">
-          {body}
-        </div>
-      </div>
-    </div>
-  );
+  route?: string;
+  subtitle?: string;
+  amountColor: string;
 }
 
-const AGENCY_TX_TYPES: AgencyTxType[] = [
-  "Bulk",
-  "Vehicle",
-  "Cash in",
-  "Cash out",
-];
+function parseWhatHappened(r: PartyLedgerRow): WhatHappenedInfo {
+  const info = parseWhatHappenedBase(r);
+  // Bulk (agency) trips get their own icon; vehicle trips keep the car.
+  if (info.icon === "car" && r.refs?.agencyTripId && !r.refs?.tripId) {
+    return { ...info, icon: "bulk" };
+  }
+  return info;
+}
 
-const DEFAULT_PDF_SECTIONS: AgencyTxPdfSectionVisibility = {
-  ownerName: true,
-  companyName: true,
-  agencyHeading: true,
-  grandTotal: true,
-  paid: true,
-  remaining: true,
-};
+function parseWhatHappenedBase(r: PartyLedgerRow): WhatHappenedInfo {
+  // 1. Payment received (cash in)
+  if (r.purpose === "agency_payment" || r.purpose === "advance_returned") {
+    return {
+      icon: "down",
+      title: `Money received · ${formatPaymentMethod(r.method)}`,
+      subtitle: r.notes && !r.notes.toLowerCase().includes("payment received") ? r.notes : undefined,
+      amountColor: "text-indigo-600 dark:text-indigo-400",
+    };
+  }
 
-const DEFAULT_PDF_COLUMNS: AgencyTxPdfColumnVisibility = {
-  date: true,
-  time: true,
-  type: true,
-  method: true,
-  notes: true,
-  amount: true,
-};
+  // 2. Money given out
+  if (r.purpose === "agency_payout") {
+    return {
+      icon: "up",
+      title: `Money given to agency · ${formatPaymentMethod(r.method)}`,
+      subtitle: r.notes && !r.notes.toLowerCase().includes("payout") ? r.notes : undefined,
+      amountColor: "text-amber-600 dark:text-amber-400",
+    };
+  }
+  if (r.purpose === "salary") {
+    return {
+      icon: "up",
+      title: `Salary / bata paid · ${formatPaymentMethod(r.method)}`,
+      subtitle: r.notes && !r.notes.toLowerCase().includes("salary") ? r.notes : undefined,
+      amountColor: "text-amber-600 dark:text-amber-400",
+    };
+  }
+  if (r.purpose === "advance_given") {
+    return {
+      icon: "up",
+      title: `Advance given · ${formatPaymentMethod(r.method)}`,
+      subtitle: r.notes && !r.notes.toLowerCase().includes("advance given") ? r.notes : undefined,
+      amountColor: "text-amber-600 dark:text-amber-400",
+    };
+  }
 
-function AgencyTxPdfExportDialog({
-  agencyName,
-  ownerName,
-  companyName,
-  summary,
-  rows,
-  onClose,
+  // 3. Agency Bill
+  if (r.role === "agency") {
+    const routeMatch = r.notes.match(/·\s*([^·]+→[^·]+)/);
+    const route = routeMatch ? routeMatch[1].trim() : undefined;
+    return {
+      icon: "car",
+      title: route ? `Bill · ${route}` : r.type === "Bulk duty" ? "Bulk duty bill" : "Vehicle trip bill",
+      route,
+      subtitle: r.notes,
+      amountColor: "text-amber-600 dark:text-amber-400",
+    };
+  }
+
+  // 4. Driver Earned
+  if (r.role === "driver") {
+    const routeMatch = r.notes.match(/·\s*([^·]+→[^·]+)/);
+    const route = routeMatch ? routeMatch[1].trim() : undefined;
+    const bata = (r as any).bata;
+    const expenses = (r as any).driverExpenses;
+    let subtitle: string | undefined = undefined;
+    if (bata != null && expenses != null && expenses > 0) {
+      subtitle = `Bata ${formatRupees(bata)} + Driver's own expenses ${formatRupees(expenses)}`;
+    } else if (bata != null) {
+      subtitle = `Bata ${formatRupees(bata)}`;
+    }
+
+    return {
+      icon: "car",
+      title: route ? `Driver earned · ${route}` : "Driver earned",
+      route,
+      subtitle,
+      amountColor: "text-indigo-600 dark:text-indigo-400",
+    };
+  }
+
+  return {
+    icon: r.direction === "in" ? "down" : "up",
+    title: r.type || "Transaction",
+    subtitle: r.notes,
+    amountColor: "text-slate-800 dark:text-white",
+  };
+}
+
+function getRowBalanceText(runningBalance: number, viewRole: RoleViewTab): { text: string; cls: string } {
+  if (viewRole === "agency") {
+    if (runningBalance > 0.01) {
+      return { text: `To get ${formatRupees(runningBalance)}`, cls: "text-amber-700 dark:text-amber-400" };
+    }
+    if (runningBalance < -0.01) {
+      return { text: `Extra paid ${formatRupees(Math.abs(runningBalance))}`, cls: "text-rose-600 dark:text-rose-400" };
+    }
+    return { text: "No balance", cls: "text-slate-500 dark:text-slate-400" };
+  }
+
+  if (viewRole === "driver") {
+    if (runningBalance > 0.01) {
+      return { text: `To give ${formatRupees(runningBalance)}`, cls: "text-indigo-600 dark:text-indigo-400" };
+    }
+    if (runningBalance < -0.01) {
+      return { text: `To get ${formatRupees(Math.abs(runningBalance))}`, cls: "text-amber-700 dark:text-amber-400" };
+    }
+    return { text: "No balance", cls: "text-slate-500 dark:text-slate-400" };
+  }
+
+  // 'all' view
+  if (runningBalance > 0.01) {
+    return { text: `To get ${formatRupees(runningBalance)}`, cls: "text-amber-700 dark:text-amber-400" };
+  }
+  if (runningBalance < -0.01) {
+    return { text: `To give ${formatRupees(Math.abs(runningBalance))}`, cls: "text-indigo-600 dark:text-indigo-400" };
+  }
+  return { text: "No balance", cls: "text-slate-500 dark:text-slate-400" };
+}
+
+const ROWS_PAGE = 50;
+
+function useIsDesktop() {
+  const query = "(min-width: 768px)";
+  const [isDesktop, setIsDesktop] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(query).matches,
+  );
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = () => setIsDesktop(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+  return isDesktop;
+}
+
+function RoleBadge({
+  hasAgency,
+  hasDriver,
+  labels,
 }: {
-  agencyName: string;
-  ownerName: string;
-  companyName: string;
-  summary: { grandTotal: number; paid: number; remaining: number };
-  rows: TxRow[];
-  onClose: () => void;
+  hasAgency: boolean;
+  hasDriver: boolean;
+  labels: ReturnType<typeof useLabels>;
 }) {
-  const [sections, setSections] =
-    useState<AgencyTxPdfSectionVisibility>(DEFAULT_PDF_SECTIONS);
-  const [columns, setColumns] =
-    useState<AgencyTxPdfColumnVisibility>(DEFAULT_PDF_COLUMNS);
-  const [types, setTypes] = useState<AgencyTxType[]>([...AGENCY_TX_TYPES]);
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [generating, setGenerating] = useState(false);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const toggleType = (t: AgencyTxType) => {
-    setTypes((prev) =>
-      prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t],
+  if (hasAgency && hasDriver) {
+    return (
+      <span className="shrink-0 rounded-full bg-indigo-100 px-1.5 py-0.2 text-[10px] font-bold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+        {labels.roleDual}
+      </span>
     );
-  };
+  }
+  if (hasAgency) {
+    return (
+      <span className="shrink-0 rounded-full bg-sky-100 px-1.5 py-0.2 text-[10px] font-bold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+        {labels.roleAgency}
+      </span>
+    );
+  }
+  return (
+    <span className="shrink-0 rounded-full bg-purple-100 px-1.5 py-0.2 text-[10px] font-bold text-purple-700 dark:bg-purple-500/20 dark:text-purple-300">
+      {labels.roleDriver}
+    </span>
+  );
+}
 
-  const generate = () => {
-    setError(null);
-    if (types.length === 0) {
-      setError("Select at least one transaction type.");
-      return;
-    }
-    if (
-      !Object.values(sections).some(Boolean) &&
-      !Object.values(columns).some(Boolean)
-    ) {
-      setError("Select at least one section or table column.");
-      return;
-    }
-    setGenerating(true);
-    try {
-      downloadAgencyTransactionHistoryPdf({
-        ownerName,
-        companyName,
-        agencyName,
-        sections,
-        columns,
-        types,
-        dateFrom,
-        dateTo,
-        summary,
-        rows: rows.map((r) => ({
-          date: r.date,
-          amount: r.amount,
-          type: r.type,
-          flow: r.flow,
-          method: r.method,
-          notes: r.notes,
-        })),
-      });
-      onClose();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Failed to generate PDF.");
-    } finally {
-      setGenerating(false);
-    }
-  };
-
-  const checkCls =
-    "flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-medium text-slate-700 dark:border-[#252c4d] dark:text-[#c8cce8]";
-
+const PartyListRow = memo(function PartyListRow({
+  party,
+  index,
+  isSelected,
+  onSelect,
+  labels,
+}: {
+  party: PartyItem;
+  index: number;
+  isSelected: boolean;
+  onSelect: (p: PartyItem) => void;
+  labels: ReturnType<typeof useLabels>;
+}) {
+  const p = party;
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/45 p-3 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
+      onClick={() => onSelect(p)}
+      className={`flex items-center justify-between p-3.5 cursor-pointer transition ${
+        isSelected ? "bg-indigo-50/70 dark:bg-[#242a57]" : "hover:bg-[var(--bg-main)]"
+      }`}
     >
-      <div
-        className="flex max-h-[min(92vh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-xl dark:border-[#252c4d]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-[#252c4d]">
-          <div>
-            <h3 className="text-sm font-bold text-slate-800 dark:text-[#eef0ff]">
-              Export PDF
-            </h3>
-            <p className="text-[11px] text-slate-500 dark:text-[#8d94b8]">
-              Choose what to include for {agencyName}
-            </p>
+      <div className="flex items-center gap-3 min-w-0">
+        <div
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+          style={{ backgroundColor: avatarColor(index) }}
+        >
+          {initials(p.name)}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+              {p.name}
+            </span>
+            <RoleBadge
+              hasAgency={p.roles.includes("agency")}
+              hasDriver={p.roles.includes("driver")}
+              labels={labels}
+            />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-[#252c4d]"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-          <section>
-            <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-              Header & summary
-            </h4>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              {(
-                [
-                  ["ownerName", "Owner name"],
-                  ["companyName", "Company name"],
-                  ["agencyHeading", "Agency heading"],
-                  ["grandTotal", "Grand total"],
-                  ["paid", "Paid (Received)"],
-                  ["remaining", "Remaining"],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className={checkCls}>
-                  <input
-                    type="checkbox"
-                    checked={sections[key]}
-                    onChange={(e) =>
-                      setSections((s) => ({ ...s, [key]: e.target.checked }))
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <section>
-            <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-              Table columns
-            </h4>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-              {(
-                [
-                  ["date", "Date"],
-                  ["time", "Time"],
-                  ["type", "Type"],
-                  ["method", "Method"],
-                  ["notes", "Notes (full)"],
-                  ["amount", "Amount"],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className={checkCls}>
-                  <input
-                    type="checkbox"
-                    checked={columns[key]}
-                    onChange={(e) =>
-                      setColumns((c) => ({ ...c, [key]: e.target.checked }))
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <section>
-            <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-              Transaction types in table
-            </h4>
-            <div className="flex flex-wrap gap-1.5">
-              {AGENCY_TX_TYPES.map((t) => (
-                <label key={t} className={checkCls}>
-                  <input
-                    type="checkbox"
-                    checked={types.includes(t)}
-                    onChange={() => toggleType(t)}
-                  />
-                  {t}
-                </label>
-              ))}
-            </div>
-          </section>
-
-          <section>
-            <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
-              Table date range
-            </h4>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="block text-xs font-medium text-slate-600 dark:text-[#8d94b8]">
-                From
-                <DatePicker
-                  value={dateFrom}
-                  onChange={(v) => {
-                    setDateFrom(v);
-                    if (v && dateTo && dateTo < v) setDateTo("");
-                  }}
-                  className={`${fieldCls} mt-1`}
-                />
-              </label>
-              <label className="block text-xs font-medium text-slate-600 dark:text-[#8d94b8]">
-                To
-                <DatePicker
-                  value={dateTo}
-                  min={dateFrom || undefined}
-                  onChange={(v) => {
-                    setDateTo(v);
-                    if (v && dateFrom && v < dateFrom) setDateFrom("");
-                  }}
-                  className={`${fieldCls} mt-1`}
-                />
-              </label>
-            </div>
-            <p className="mt-1.5 text-[11px] text-slate-400">
-              Leave blank for all dates. Summary totals stay all-time.
-            </p>
-          </section>
-
-          {error ? <p className="text-xs text-red-600">{error}</p> : null}
-        </div>
-
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 px-4 py-3 sm:flex-row sm:justify-end dark:border-[#252c4d]">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={generating}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium dark:border-[#252c4d]"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={generating}
-            onClick={generate}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {generating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <FileDown className="h-4 w-4" />
-            )}
-            Generate PDF
-          </button>
+          <p className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate">
+            {p.phone || "No phone"}
+          </p>
         </div>
       </div>
+      <div className="shrink-0 text-right">
+        <span
+          className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums ${p.balance.pillCls}`}
+        >
+          {p.balance.pillText}
+        </span>
+      </div>
+    </div>
+  );
+});
+
+function WhatIcon({ icon }: { icon: WhatHappenedInfo["icon"] }) {
+  return (
+    <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#a5b4fc]">
+      {icon === "car" ? (
+        <Car className="h-3.5 w-3.5" />
+      ) : icon === "bulk" ? (
+        <Building2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300" />
+      ) : icon === "down" ? (
+        <ArrowDown className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+      ) : (
+        <ArrowUp className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+      )}
     </div>
   );
 }
 
-const fieldCls =
-  "w-full rounded-[10px] border border-slate-200 bg-[var(--bg-card)] px-3 py-2 text-sm text-slate-800 outline-none focus:border-indigo-500 dark:border-[#252c4d] dark:text-[#eef0ff]";
+const LedgerTableRow = memo(function LedgerTableRow({
+  row: r,
+  roleViewTab,
+  onClick,
+}: {
+  row: PartyLedgerRow;
+  roleViewTab: RoleViewTab;
+  onClick: (r: PartyLedgerRow) => void;
+}) {
+  const wh = parseWhatHappened(r);
+  const bal = getRowBalanceText(r.runningBalance, roleViewTab);
+  const time = formatTime(r.date);
+  return (
+    <tr
+      onClick={() => onClick(r)}
+      className="cursor-pointer hover:bg-slate-50/70 dark:hover:bg-[#202646] transition"
+    >
+      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-700 dark:text-[#c8cce8] font-medium">
+        <div>{formatDate(r.date)}</div>
+        {time !== "—" && (
+          <div className="text-[11px] text-slate-400 dark:text-[#8d94b8]">{time}</div>
+        )}
+      </td>
+      <td className="min-w-0 px-4 py-3.5">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <WhatIcon icon={wh.icon} />
+          <div className="min-w-0 flex-1">
+            <div title={wh.title} className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+              {wh.title}
+            </div>
+            {wh.subtitle && (
+              <div title={wh.subtitle} className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate">
+                {wh.subtitle}
+              </div>
+            )}
+          </div>
+        </div>
+      </td>
+      <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-sm font-bold">
+        <span className={wh.amountColor}>{formatRupees(r.amount)}</span>
+      </td>
+      <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs font-bold">
+        <span className={bal.cls}>{bal.text}</span>
+      </td>
+    </tr>
+  );
+});
+
+const LedgerCardRow = memo(function LedgerCardRow({
+  row: r,
+  roleViewTab,
+  onClick,
+}: {
+  row: PartyLedgerRow;
+  roleViewTab: RoleViewTab;
+  onClick: (r: PartyLedgerRow) => void;
+}) {
+  const wh = parseWhatHappened(r);
+  const bal = getRowBalanceText(r.runningBalance, roleViewTab);
+  return (
+    <div
+      onClick={() => onClick(r)}
+      className="rounded-xl border border-slate-200 bg-[var(--bg-card)] p-3.5 shadow-xs cursor-pointer dark:border-[#252c4d] active:scale-[0.99] transition"
+    >
+      <div className="flex items-start gap-2.5">
+        <WhatIcon icon={wh.icon} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+              {wh.title}
+            </span>
+            <span className="shrink-0 text-[11px] text-slate-400">{formatDate(r.date)}</span>
+          </div>
+          {wh.subtitle && (
+            <p className="text-[11px] text-slate-500 dark:text-[#8d94b8] truncate mt-0.5">
+              {wh.subtitle}
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-slate-100 dark:border-[#252c4d] text-xs font-mono font-bold">
+        <span className={wh.amountColor}>{formatRupees(r.amount)}</span>
+        <span className={bal.cls}>{bal.text}</span>
+      </div>
+    </div>
+  );
+});
 
 export function TransactionHistoryPage() {
-  const { user } = useAuth();
-  const savedUi = useMemo(() => loadCashInCashOutUi(), []);
-  const prevAgencyIdRef = useRef<string | null>(savedUi.selectedAgencyId);
-  const prevDriverIdRef = useRef<string | null>(savedUi.selectedDriverId);
-  const agencyReqSeq = useRef(0);
-  const driverReqSeq = useRef(0);
+  const labels = useLabels();
+  const [searchParams] = useSearchParams();
 
-  const [tab, setTab] = useState<EntityTab>(savedUi.tab);
-  const [listSearch, setListSearch] = useState(savedUi.listSearch);
-
-  const [agencies, setAgencies] = useState<Agency[]>([]);
-  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [parties, setParties] = useState<PartyItem[]>([]);
   const [listLoading, setListLoading] = useState(true);
+  const [, setError] = useState<string | null>(null);
 
-  const [selectedAgencyId, setSelectedAgencyId] = useState<string | null>(
-    savedUi.selectedAgencyId,
-  );
-  const [agencyDetailTab, setAgencyDetailTab] = useState<DetailTabId>(
-    savedUi.agencyDetailTab,
-  );
-  const [selectedDriverId, setSelectedDriverId] = useState<string | null>(
-    savedUi.selectedDriverId,
-  );
-  const [driverDetailTab, setDriverDetailTab] = useState<DetailTabId>(
-    savedUi.driverDetailTab,
-  );
+  // Left pane filters
+  const [filterTab, setFilterTab] = useState<PartyFilterTab>("all");
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const [listSearch, setListSearch] = useState("");
 
-  const [agencyDetail, setAgencyDetail] =
-    useState<AgencyCashInCashOutDetail | null>(null);
-  const [driverDetail, setDriverDetail] =
-    useState<DriverCashInCashOutDetail | null>(null);
+  // Selected party
+  const [selectedPartyId, setSelectedPartyId] = useState<string | null>(null);
+  const [roleViewTab, setRoleViewTab] = useState<RoleViewTab>("all");
+
+  // Ledger detail state
+  const [ledger, setLedger] = useState<PartyLedgerResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailMonth, setDetailMonth] = useState(savedUi.detailMonth);
-  const [error, setError] = useState<string | null>(null);
+  const [detailMonth, setDetailMonth] = useState("all_time");
 
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  // Table controls
   const [tableSearch, setTableSearch] = useState("");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const [notesPreview, setNotesPreview] = useState<{
-    title: string;
-    body: string;
-  } | null>(null);
-  const [tripDetailOpen, setTripDetailOpen] =
-    useState<AgencyTxTripDetail | null>(null);
-  const [pdfExportOpen, setPdfExportOpen] = useState(false);
-  const [pdfOwnerName, setPdfOwnerName] = useState("");
-  const [pdfCompanyName, setPdfCompanyName] = useState("");
-  const [pdfProfileLoading, setPdfProfileLoading] = useState(false);
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
-  const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const loadAgencies = useCallback(async () => {
-    setListLoading(true);
-    setError(null);
-    try {
-      const { agencies: list } = await fetchAllAgencies();
-      setAgencies(list);
-    } catch {
-      setAgencies([]);
-      setError("Failed to load agencies.");
-    } finally {
-      setListLoading(false);
-    }
+  // Hero "How is this calculated?" expanded state
+  const [calculatedOpen, setCalculatedOpen] = useState(false);
+
+  // Row Details Drawer state
+  const [drawerRow, setDrawerRow] = useState<PartyLedgerRow | null>(null);
+
+  // Trip detail modal
+  const [tripDetailOpen, setTripDetailOpen] = useState<AgencyTxTripDetail | null>(null);
+
+  // Debounce the people-list search so we don't hit the API on every keystroke
+  const [debouncedListSearch, setDebouncedListSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedListSearch(listSearch.trim()), 300);
+    return () => clearTimeout(t);
+  }, [listSearch]);
+
+  const selectedPartyIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    selectedPartyIdRef.current = selectedPartyId;
+  }, [selectedPartyId]);
+  const requestedPartyId = searchParams.get("partyId");
+
+  // Select a person AND pick the matching default role view in one state batch
+  // (avoids a second ledger request caused by a follow-up role-tab change).
+  const selectParty = useCallback((p: PartyItem) => {
+    const hasAg = p.roles.includes("agency");
+    const hasDr = p.roles.includes("driver");
+    setRoleViewTab(hasAg && hasDr ? "all" : hasAg ? "agency" : hasDr ? "driver" : "all");
+    setSelectedPartyId(p.id);
   }, []);
 
-  const loadDrivers = useCallback(async () => {
-    setListLoading(true);
+  // Load parties list (re-runs only when filters change, NOT on selection)
+  useEffect(() => {
+    let cancelled = false;
+    fetchParties({
+      search: debouncedListSearch || undefined,
+      role: filterTab === "all" ? undefined : filterTab,
+      outstandingOnly: pendingOnly || undefined,
+    })
+      .then((data) => {
+        if (cancelled) return;
+        setParties(data);
+        if (selectedPartyIdRef.current) return;
+        if (requestedPartyId) {
+          const found = data.find(
+            (p) =>
+              p.id === requestedPartyId ||
+              p.agencyId === requestedPartyId ||
+              p.driverId === requestedPartyId,
+          );
+          if (found) selectParty(found);
+        } else if (data.length > 0 && window.innerWidth >= 768) {
+          selectParty(data[0]);
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) setError(err?.response?.data?.message || "Failed to load people list.");
+      })
+      .finally(() => {
+        if (!cancelled) setListLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filterTab, pendingOnly, debouncedListSearch, requestedPartyId, selectParty]);
+
+  // Load ledger when selected party or role view changes
+  useEffect(() => {
+    if (!selectedPartyId) {
+      setLedger(null);
+      return;
+    }
+    let cancelled = false;
+    setDetailLoading(true);
     setError(null);
-    try {
-      const { drivers: list } = await fetchDrivers({ page: 1, limit: 300 });
-      setDrivers(list ?? []);
-    } catch {
-      setDrivers([]);
-      setError("Failed to load drivers.");
-    } finally {
-      setListLoading(false);
-    }
-  }, []);
 
-  useEffect(() => {
-    setTypeFilter("all");
-    if (tab === "agencies") loadAgencies();
-    else loadDrivers();
-  }, [tab, loadAgencies, loadDrivers]);
+    fetchPartyLedger(selectedPartyId, {
+      role: roleViewTab,
+      month: detailMonth === "all_time" ? undefined : detailMonth,
+    })
+      .then((res) => {
+        if (!cancelled) setLedger(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLedger(null);
+          setError(err?.response?.data?.message || "Failed to load account.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
 
-  useEffect(() => {
-    saveCashInCashOutUi({
-      tab,
-      selectedAgencyId,
-      selectedDriverId,
-      agencyDetailTab,
-      driverDetailTab,
-      detailMonth,
-      listSearch,
-    });
-  }, [
-    tab,
-    selectedAgencyId,
-    selectedDriverId,
-    agencyDetailTab,
-    driverDetailTab,
-    detailMonth,
-    listSearch,
-  ]);
-
-  useEffect(() => {
-    if (listLoading || tab !== "agencies" || !selectedAgencyId) return;
-    const exists = agencies.some(
-      (a) => (a._id ?? a.id ?? "") === selectedAgencyId,
-    );
-    if (!exists) {
-      setSelectedAgencyId(null);
-      setAgencyDetail(null);
-      setError(null);
-    }
-  }, [agencies, listLoading, tab, selectedAgencyId]);
-
-  useEffect(() => {
-    if (listLoading || tab !== "drivers" || !selectedDriverId) return;
-    const exists = drivers.some(
-      (d) => (d._id ?? d.id ?? "") === selectedDriverId,
-    );
-    if (!exists) {
-      setSelectedDriverId(null);
-      setDriverDetail(null);
-      setError(null);
-    }
-  }, [drivers, listLoading, tab, selectedDriverId]);
-
-  const loadAgencyDetail = useCallback(
-    async (agencyId: string, month: string) => {
-      const seq = ++agencyReqSeq.current;
-      setDetailLoading(true);
-      setError(null);
-      try {
-        const detail = await fetchCashInCashOutAgencyDetail(agencyId, month);
-        if (seq !== agencyReqSeq.current) return;
-        setAgencyDetail(detail);
-      } catch (err) {
-        if (seq !== agencyReqSeq.current) return;
-        const msg = apiErrMessage(err, "Failed to load agency transactions.");
-        if (!msg) return;
-        setAgencyDetail(null);
-        setError(msg);
-      } finally {
-        if (seq === agencyReqSeq.current) setDetailLoading(false);
-      }
-    },
-    [],
-  );
-
-  const loadDriverDetail = useCallback(
-    async (driverId: string, month: string) => {
-      const seq = ++driverReqSeq.current;
-      setDetailLoading(true);
-      setError(null);
-      try {
-        const detail = await fetchCashInCashOutDriverDetail(driverId, month);
-        if (seq !== driverReqSeq.current) return;
-        setDriverDetail(detail);
-      } catch (err) {
-        if (seq !== driverReqSeq.current) return;
-        const msg = apiErrMessage(err, "Failed to load driver transactions.");
-        if (!msg) return;
-        setDriverDetail(null);
-        setError(msg);
-      } finally {
-        if (seq === driverReqSeq.current) setDetailLoading(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (
-      prevAgencyIdRef.current !== null &&
-      prevAgencyIdRef.current !== selectedAgencyId
-    ) {
-      setAgencyDetailTab("trips");
-      setError(null);
-    }
-    prevAgencyIdRef.current = selectedAgencyId;
-  }, [selectedAgencyId]);
-
-  useEffect(() => {
-    if (
-      prevDriverIdRef.current !== null &&
-      prevDriverIdRef.current !== selectedDriverId
-    ) {
-      setDriverDetailTab("trips");
-      setError(null);
-    }
-    prevDriverIdRef.current = selectedDriverId;
-  }, [selectedDriverId]);
-
-  // Wait until the sidebar list is loaded + selection is valid before fetching
-  // detail — avoids 404/403 flashes from stale localStorage ids.
-  useEffect(() => {
-    if (tab !== "agencies") return;
-    if (listLoading) return;
-    if (!selectedAgencyId) {
-      agencyReqSeq.current += 1;
-      setAgencyDetail(null);
-      setDetailLoading(false);
-      return;
-    }
-    const exists = agencies.some(
-      (a) => (a._id ?? a.id ?? "") === selectedAgencyId,
-    );
-    if (!exists) return;
-    // Cards + payload are always all-time; month/search/sort only filter the table.
-    loadAgencyDetail(selectedAgencyId, "all_time");
-  }, [tab, selectedAgencyId, listLoading, agencies, loadAgencyDetail]);
-
-  useEffect(() => {
-    if (tab !== "drivers") return;
-    if (listLoading) return;
-    if (!selectedDriverId) {
-      driverReqSeq.current += 1;
-      setDriverDetail(null);
-      setDetailLoading(false);
-      return;
-    }
-    const exists = drivers.some(
-      (d) => (d._id ?? d.id ?? "") === selectedDriverId,
-    );
-    if (!exists) return;
-    // Cards + payload are always all-time; month/search/sort only filter the table.
-    loadDriverDetail(selectedDriverId, "all_time");
-  }, [tab, selectedDriverId, listLoading, drivers, loadDriverDetail]);
-
-  const filteredAgencies = useMemo(() => {
-    const q = listSearch.trim().toLowerCase();
-    if (!q) return agencies;
-    return agencies.filter((a) =>
-      formatAgencyLabel(a).toLowerCase().includes(q),
-    );
-  }, [agencies, listSearch]);
-
-  const filteredDrivers = useMemo(() => {
-    const q = listSearch.trim().toLowerCase();
-    if (!q) return drivers;
-    return drivers.filter((d) => {
-      const name = driverName(d).toLowerCase();
-      const phone = String(d.phone ?? "").toLowerCase();
-      return name.includes(q) || phone.includes(q);
-    });
-  }, [drivers, listSearch]);
-
-  const agencyCards = useMemo(() => {
-    if (!agencyDetail?.summary) return null;
-    const bulk = agencyDetail.summary.cashInBulk;
-    const cashOut = agencyDetail.summary.cashOutAgencyProfit;
-    if (!bulk || !cashOut) return null;
-    const bulkTotal = Number(bulk.fromTrips) || 0;
-    // Vehicle portion = agency cost collected from the agency (not owner profit).
-    const vehicleAgencyCost = sumVehicleAgencyCost(
-      agencyDetail.tables?.vehicleTripsAgencyProfit ?? [],
-    );
-    const grandTotal = agencyNetGrandTotal(bulk, cashOut, vehicleAgencyCost);
-    const received = Number(bulk.received) || 0;
-    const remaining = agencyNetRemaining(bulk, cashOut, vehicleAgencyCost);
-    return {
-      grandTotal,
-      received,
-      remaining,
-      bulkTotal,
-      ownerProfit: vehicleAgencyCost,
+    return () => {
+      cancelled = true;
     };
-  }, [agencyDetail]);
+  }, [selectedPartyId, roleViewTab, detailMonth]);
 
-  const driverCards = useMemo(() => {
-    if (!driverDetail?.summary) return null;
-    const bata = driverDetail.summary.vehicleBata;
-    const bulk = driverDetail.summary.bulkAdvance;
-    if (!bata || !bulk) return null;
-    const bulkTrips = Number(bulk.fromTrips) || 0;
-    const vehicleTrips = Number(bata.fromTrips) || 0;
-    const grandTotal = bulkTrips + vehicleTrips;
-    const paid = (Number(bata.paid) || 0) + (Number(bulk.paid) || 0);
-    const driverBata = Number(bata.driverBata) || 0;
-    const personalExpenses = Number(bata.personalExpenses) || 0;
-    const bulkAmount = bulkTrips;
+  const selectedParty = useMemo(() => {
+    return parties.find((p) => p.id === selectedPartyId) || null;
+  }, [parties, selectedPartyId]);
+
+  const isDualRole = useMemo(() => {
+    if (selectedParty) {
+      return (
+        selectedParty.roles.includes("agency") &&
+        selectedParty.roles.includes("driver")
+      );
+    }
+    if (ledger?.party) {
+      return (
+        ledger.party.roles.includes("agency") &&
+        ledger.party.roles.includes("driver")
+      );
+    }
+    return false;
+  }, [selectedParty, ledger]);
+
+  // Left List Aggregates
+  const { toGetTotal, toGetCount, toGiveTotal, toGiveCount } = useMemo(() => {
+    let toGetSum = 0;
+    let toGetC = 0;
+    let toGiveSum = 0;
+    let toGiveC = 0;
+
+    for (const p of parties) {
+      const net = p.balance?.netBalance || 0;
+      if (net > 0.01) {
+        toGetSum += net;
+        toGetC++;
+      } else if (net < -0.01) {
+        toGiveSum += Math.abs(net);
+        toGiveC++;
+      }
+    }
+
     return {
-      grandTotal,
-      paid,
-      toPay: grandTotal - paid,
-      driverBata,
-      personalExpenses,
-      bulkAmount,
+      toGetTotal: toGetSum,
+      toGetCount: toGetC,
+      toGiveTotal: toGiveSum,
+      toGiveCount: toGiveC,
     };
-  }, [driverDetail]);
+  }, [parties]);
 
-  const rawTxCount = useMemo(() => {
-    if (tab === "agencies") {
-      return agencyDetail ? buildAgencyTxRows(agencyDetail).length : 0;
-    }
-    return driverDetail ? buildDriverTxRows(driverDetail).length : 0;
-  }, [tab, agencyDetail, driverDetail]);
+  // Table filtering and search
+  const deferredTableSearch = useDeferredValue(tableSearch);
+  const filteredRows = useMemo(() => {
+    if (!ledger?.rows) return [];
+    let rows = [...ledger.rows];
 
-  const txRows = useMemo(() => {
-    const raw =
-      tab === "agencies"
-        ? agencyDetail
-          ? (buildAgencyTxRows(agencyDetail) as TxRow[])
-          : []
-        : driverDetail
-          ? buildDriverTxRows(driverDetail)
-          : [];
-
-    const q = tableSearch.trim().toLowerCase();
-    let rows = raw.filter(
-      (r) =>
-        inDetailMonth(r.date, detailMonth) &&
-        inDateRange(r.date, dateFrom, dateTo),
-    );
-    if (typeFilter !== "all") {
-      rows = rows.filter((r) => r.type === typeFilter);
-    }
-    if (q) {
+    // Search input
+    if (deferredTableSearch.trim()) {
+      const q = deferredTableSearch.trim().toLowerCase();
       rows = rows.filter((r) => {
-        const hay = [
-          r.amount.toString(),
+        const text = [
           r.type,
           r.method,
           r.notes,
+          r.amount.toString(),
           formatDate(r.date),
-          formatTime(r.date),
-          formatMonth(r.date),
         ]
           .join(" ")
           .toLowerCase();
-        return hay.includes(q);
+        return text.includes(q);
       });
     }
-    rows = [...rows].sort((a, b) =>
-      sortDir === "desc" ? b.sortTime - a.sortTime : a.sortTime - b.sortTime,
-    );
+
+    // Sort order (server sends newest first by default)
+    if (sortDir === "asc") {
+      rows.reverse();
+    }
 
     return rows;
-  }, [
-    tab,
-    agencyDetail,
-    driverDetail,
-    detailMonth,
-    dateFrom,
-    dateTo,
-    tableSearch,
-    sortDir,
-    typeFilter,
-  ]);
+  }, [ledger, deferredTableSearch, sortDir]);
 
-  const filterBadgeCount =
-    (detailMonth !== "all_time" ? 1 : 0) +
-    (dateFrom || dateTo ? 1 : 0) +
-    (typeFilter !== "all" ? 1 : 0);
+  // Render rows progressively so large ledgers don't freeze the page
+  const isDesktop = useIsDesktop();
+  const pageResetKey = `${selectedPartyId}|${roleViewTab}|${detailMonth}|${deferredTableSearch}|${sortDir}`;
+  const [pageState, setPageState] = useState({ key: pageResetKey, count: ROWS_PAGE });
+  const visibleCount = pageState.key === pageResetKey ? pageState.count : ROWS_PAGE;
+  const visibleRows = useMemo(
+    () => filteredRows.slice(0, visibleCount),
+    [filteredRows, visibleCount],
+  );
 
-  const hasActiveFilters =
-    filterBadgeCount > 0 || !!tableSearch.trim() || sortDir !== "desc";
+  const handleRowClick = useCallback(
+    (row: PartyLedgerRow) => {
+      // Trip rows open the full trip modal directly; money entries open a centered modal.
+      if (row.refs?.tripId) {
+        setTripDetailOpen({ kind: "vehicle", tripId: row.refs.tripId });
+      } else if (row.refs?.agencyTripId) {
+        setTripDetailOpen({
+          kind: "bulk",
+          tripIds: [row.refs.agencyTripId],
+          agencyId: ledger?.party.agencyId || undefined,
+          agencyName: ledger?.party.displayName,
+        });
+      } else {
+        setDrawerRow(row);
+      }
+    },
+    [ledger],
+  );
 
-  const clearFilters = () => {
-    setDateFrom("");
-    setDateTo("");
-    setTableSearch("");
-    setTypeFilter("all");
-    setDetailMonth("all_time");
-    setSortDir("desc");
-  };
+  // Hero Card Data
+  const heroData = useMemo(() => {
+    const personName = ledger?.party.displayName || selectedParty?.name || "Person";
+    const net = ledger?.summary?.netBalance ?? selectedParty?.balance.netBalance ?? 0;
+    const agOutstanding = ledger?.summary?.agencyOutstanding ?? selectedParty?.balance.agencyOutstanding ?? 0;
+    const drPayable = ledger?.summary?.driverPayable ?? selectedParty?.balance.driverPayable ?? 0;
 
-  const hasSelection =
-    tab === "agencies" ? !!selectedAgencyId : !!selectedDriverId;
+    const partyRoles = ledger?.party.roles || selectedParty?.roles || [];
+    const hasAgency = partyRoles.includes("agency");
+    const hasDriver = partyRoles.includes("driver");
+    const isAgencyOrDual = hasAgency; // agency or agency+driver
+    const isPureDriver = hasDriver && !hasAgency;
 
-  const selectedTitle =
-    tab === "agencies"
-      ? (() => {
-          const a = agencies.find((x) => (x._id ?? x.id) === selectedAgencyId);
-          return a?.name?.trim() || agencyDetail?.agency.name || "Agency";
-        })()
-      : (() => {
-          const d = drivers.find((x) => (x._id ?? x.id) === selectedDriverId);
-          return d
-            ? driverName(d)
-            : (driverDetail?.driver.displayName ?? "Driver");
-        })();
+    if (roleViewTab === "agency") {
+      const amount = Math.abs(agOutstanding);
+      const isExtra = agOutstanding < -0.01;
+      const sentence = `${personName} will give you`;
+      const pillText = isExtra ? `Extra paid ${formatRupees(amount)}` : amount > 0.01 ? `To get ${formatRupees(amount)}` : labels.noBalance;
+      const pillCls = isExtra ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400" : amount > 0.01 ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+      const amountColor = amount > 0.01 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white";
 
-  const selectedSubtitle =
-    tab === "agencies"
-      ? agencies.find((x) => (x._id ?? x.id) === selectedAgencyId)?.phone ||
-        (agencyDetail?.agency as { phone?: string })?.phone ||
-        ""
-      : drivers.find((x) => (x._id ?? x.id) === selectedDriverId)?.phone ||
-        "";
+      const breakdown = [
+        { label: "Bills for trips he booked", amount: ledger?.summary?.agencyBilled || 0, sign: "+" },
+        { label: "Money he gave you", amount: ledger?.summary?.agencyReceived || 0, sign: "−" },
+        ...((ledger?.summary?.agencyPayouts || 0) > 0 ? [{ label: "Money you gave him", amount: ledger?.summary?.agencyPayouts || 0, sign: "+" }] : []),
+      ];
 
-  const clearDetail = () => {
-    if (tab === "agencies") setSelectedAgencyId(null);
-    else setSelectedDriverId(null);
-  };
-
-  const openAgencyPdfExport = useCallback(async () => {
-    if (tab !== "agencies" || !agencyCards) return;
-    setPdfOwnerName(String(user?.name ?? "").trim());
-    setPdfCompanyName(String(user?.company ?? "").trim());
-    setPdfExportOpen(true);
-    setPdfProfileLoading(true);
-    try {
-      const profile = await authApi.getOwnerProfile();
-      setPdfOwnerName(String(profile.name ?? "").trim());
-      setPdfCompanyName(String(profile.company ?? "").trim());
-    } catch {
-      // keep auth fallbacks
-    } finally {
-      setPdfProfileLoading(false);
+      return {
+        sentence,
+        amount,
+        amountColor,
+        pillText,
+        pillCls,
+        breakdown,
+        finalLabel: `${personName} will give you`,
+      };
     }
-  }, [tab, agencyCards, user]);
 
-  const agencyPdfRows = useMemo(() => {
-    if (!agencyDetail) return [] as TxRow[];
-    return buildAgencyTxRows(agencyDetail) as TxRow[];
-  }, [agencyDetail]);
+    if (roleViewTab === "driver") {
+      const amount = Math.abs(drPayable);
+      const sentence = `You will give ${personName}`;
+      const pillText = amount > 0.01 ? `To give ${formatRupees(amount)}` : labels.noBalance;
+      const pillCls = amount > 0.01 ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]";
+      const amountColor = amount > 0.01 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white";
 
-  const refreshAll = () => {
-    if (tab === "agencies") {
-      loadAgencies();
-      if (selectedAgencyId) loadAgencyDetail(selectedAgencyId, "all_time");
-    } else {
-      loadDrivers();
-      if (selectedDriverId) loadDriverDetail(selectedDriverId, "all_time");
+      const breakdown = [
+        { label: "Driver earned (trips he drove)", amount: ledger?.summary?.driverEarned || 0, sign: "+" },
+        { label: "Salary / bata paid", amount: ledger?.summary?.salaryPaid || 0, sign: "−" },
+        ...((ledger?.summary?.advancesPaid || 0) > 0 ? [{ label: "Advance given", amount: ledger?.summary?.advancesPaid || 0, sign: "−" }] : []),
+      ];
+
+      return {
+        sentence,
+        amount,
+        amountColor,
+        pillText,
+        pillCls,
+        breakdown,
+        finalLabel: `You will give ${personName}`,
+      };
     }
-  };
 
-  const switchTab = (next: EntityTab) => {
-    setTab(next);
-    setListSearch("");
-    setFiltersOpen(false);
-    setDateFrom("");
-    setDateTo("");
-    setTableSearch("");
-    setTypeFilter("all");
-    setSortDir("desc");
-    setError(null);
-    agencyReqSeq.current += 1;
-    driverReqSeq.current += 1;
-    setAgencyDetail(null);
-    setDriverDetail(null);
-  };
+    // Role view 'all' (Everything)
+    const amount = Math.abs(net);
+    const sentence = isAgencyOrDual
+      ? `${personName} will give you`
+      : isPureDriver
+        ? `You will give ${personName}`
+        : net > 0.01
+          ? `${personName} will give you`
+          : net < -0.01
+            ? `You will give ${personName}`
+            : labels.noBalance;
 
-  const receivedPct =
-    tab === "agencies" && agencyCards && agencyCards.grandTotal
-      ? Math.min(
-          100,
-          Math.round(
-            (agencyCards.received / Math.abs(agencyCards.grandTotal)) * 100,
-          ),
-        )
-      : tab === "drivers" && driverCards && driverCards.grandTotal
-        ? Math.min(
-            100,
-            Math.round((driverCards.paid / driverCards.grandTotal) * 100),
-          )
-        : 0;
+    const amountColor = isAgencyOrDual
+      ? (amount > 0.01 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-900 dark:text-white")
+      : isPureDriver
+        ? (amount > 0.01 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white")
+        : (net > 0.01 ? "text-emerald-600 dark:text-emerald-400" : net < -0.01 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white");
+
+    const pillText = isAgencyOrDual
+      ? (amount > 0.01 ? `To get ${formatRupees(amount)}` : labels.noBalance)
+      : (amount > 0.01 ? `To give ${formatRupees(amount)}` : labels.noBalance);
+
+    const pillCls = isAgencyOrDual
+      ? (amount > 0.01 ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]")
+      : (amount > 0.01 ? "bg-indigo-50 text-indigo-700 dark:bg-[#242a57] dark:text-[#a5b4fc]" : "bg-slate-100 text-slate-600 dark:bg-[#252c4d] dark:text-[#8d94b8]");
+
+    let breakdown = ledger?.hero?.breakdown || [];
+    if (breakdown.length === 0) {
+      if (isDualRole) {
+        breakdown = [
+          { label: "Bills for trips he booked", amount: ledger?.summary?.agencyBilled || 0, sign: "+" },
+          { label: "Driver earned (trips he drove)", amount: ledger?.summary?.driverEarned || 0, sign: "−" },
+          { label: "Money he gave you", amount: ledger?.summary?.agencyReceived || 0, sign: "−" },
+          { label: "Money you gave him", amount: ledger?.summary?.driverPaid || 0, sign: "+" },
+        ];
+      } else if (selectedParty?.roles.includes("agency")) {
+        breakdown = [
+          { label: "Total bills", amount: ledger?.summary?.agencyBilled || 0, sign: "+" },
+          { label: "Money received", amount: ledger?.summary?.agencyReceived || 0, sign: "−" },
+        ];
+      } else {
+        breakdown = [
+          { label: "Driver earned", amount: ledger?.summary?.driverEarned || 0, sign: "+" },
+          { label: "Salary / bata paid", amount: ledger?.summary?.salaryPaid || 0, sign: "−" },
+        ];
+      }
+    }
+
+    return {
+      sentence,
+      amount,
+      amountColor,
+      pillText,
+      pillCls,
+      breakdown,
+      finalLabel: sentence,
+    };
+  }, [ledger, selectedParty, roleViewTab, isDualRole, labels.noBalance]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg-main)]">
-      {/* Top bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-[var(--bg-card)] px-4 py-3.5 sm:px-7 dark:border-[#252c4d]">
-        <div className="min-w-0">
-          <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-[#eef0ff]">
-            Transaction history
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-[#8d94b8]">
-            Every payment in and out, by agency or driver
-          </p>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <Link
-            to="/transaction"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_16px_-6px_#4f46e5] transition hover:-translate-y-px"
-          >
-            <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">New transaction</span>
-            <span className="sm:hidden">New</span>
-          </Link>
-          <button
-            type="button"
-            onClick={refreshAll}
-            aria-label="Refresh"
-            className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-slate-200 bg-[var(--bg-card)] text-slate-600 transition hover:bg-indigo-50 dark:border-[#252c4d] dark:text-[#8d94b8] dark:hover:bg-[#242a57]"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
-
-      {error && (
-        <div className="flex items-center justify-between gap-3 border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-          <span className="min-w-0 flex-1">{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="shrink-0 rounded-md px-2 py-0.5 font-bold hover:bg-rose-100 dark:hover:bg-rose-500/20"
-            aria-label="Dismiss error"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      <div className="flex min-h-0 flex-1 gap-0 p-0 sm:gap-5 sm:p-5">
-        {/* Entity list */}
-        <section
-          className={`flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-slate-200 bg-[var(--bg-card)] sm:w-[300px] sm:rounded-2xl sm:border lg:w-[320px] dark:border-[#252c4d] ${
-            hasSelection ? "hidden sm:flex" : "flex"
-          }`}
-        >
-          <div className="shrink-0 space-y-3 border-b border-slate-100 p-3.5 dark:border-[#252c4d]">
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-main)] p-1">
-              {(
-                [
-                  ["agencies", "🏢 Agencies"],
-                  ["drivers", "👤 Drivers"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => switchTab(id)}
-                  className={`rounded-[9px] py-2 text-xs font-bold transition ${
-                    tab === id
-                      ? "bg-[var(--bg-card)] text-indigo-600 shadow-sm dark:text-[#a5b4fc]"
-                      : "text-slate-500 hover:text-slate-800 dark:text-[#8d94b8]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[var(--bg-main)] px-3 transition focus-within:border-indigo-500 dark:border-[#252c4d]">
-              <Search className="h-4 w-4 shrink-0 text-slate-400" />
-              <input
-                value={listSearch}
-                onChange={(e) => setListSearch(e.target.value)}
-                placeholder={
-                  tab === "agencies" ? "Search agencies…" : "Search drivers…"
-                }
-                className="w-full border-0 bg-transparent py-2.5 text-sm outline-none placeholder:text-slate-400 dark:text-[#eef0ff] dark:placeholder:text-[#8d94b8]"
-              />
-            </label>
+    <div className="flex h-screen w-full overflow-hidden bg-[var(--bg-main)] text-slate-800 dark:text-[#eef0ff]">
+      {/* ── Left Pane: People List ─────────────────────────── */}
+      <div
+        className={`${
+          selectedPartyId ? "hidden md:flex" : "flex"
+        } w-full md:w-80 lg:w-96 shrink-0 flex-col border-r border-slate-200 bg-[var(--bg-card)] dark:border-[#252c4d]`}
+      >
+        {/* Header with Search and Add Button */}
+        <div className="p-4 border-b border-slate-200 dark:border-[#252c4d]">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+              {labels.pageTitleHistory}
+            </h1>
+            <Link
+              to="/transaction"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{labels.addMoneyEntry}</span>
+            </Link>
           </div>
 
-          <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
-            {listLoading ? (
-              Array.from({ length: 6 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-[60px] animate-pulse rounded-[14px] bg-slate-100 dark:bg-white/5"
-                />
-              ))
-            ) : tab === "agencies" ? (
-              filteredAgencies.length === 0 ? (
-                <EmptyList label="No match" hint="Try a different name." />
-              ) : (
-                filteredAgencies.map((a, i) => {
-                  const id = a._id ?? a.id ?? "";
-                  const name = a.name?.trim() || "Agency";
-                  const phone = a.phone || "";
-                  const sel = id === selectedAgencyId;
-                  const remaining =
-                    sel && agencyCards != null
-                      ? agencyCards.remaining
-                      : a.remainingAmount;
-                  return (
-                    <EntityRow
-                      key={id}
-                      name={name}
-                      phone={phone}
-                      kind="Agency"
-                      color={avatarColor(i)}
-                      selected={sel}
-                      remaining={remaining}
-                      onClick={() => setSelectedAgencyId(id)}
-                    />
-                  );
-                })
-              )
-            ) : filteredDrivers.length === 0 ? (
-              <EmptyList label="No match" hint="Try a different name." />
-            ) : (
-              filteredDrivers.map((d, i) => {
-                const name = driverName(d);
-                const sel = d._id === selectedDriverId;
-                const remaining =
-                  sel && driverCards != null ? driverCards.toPay : undefined;
-                return (
-                  <EntityRow
-                    key={d._id}
-                    name={name}
-                    phone={d.phone || ""}
-                    kind="Driver"
-                    color={avatarColor(i)}
-                    selected={sel}
-                    remaining={remaining}
-                    onClick={() => setSelectedDriverId(d._id)}
-                  />
-                );
-              })
-            )}
+          {/* Search box */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={listSearch}
+              onChange={(e) => setListSearch(e.target.value)}
+              placeholder={labels.searchPlaceholder}
+              className="w-full rounded-xl border border-slate-200 bg-[var(--bg-main)] py-2 pl-9 pr-4 text-xs font-medium outline-none focus:border-indigo-500 dark:border-[#252c4d] dark:text-white"
+            />
           </div>
-        </section>
 
-        {/* Detail pane */}
-        <section
-          className={`min-h-0 min-w-0 flex-1 overflow-hidden ${
-            hasSelection ? "flex flex-col" : "hidden sm:flex sm:flex-col"
-          }`}
-        >
-          {!hasSelection ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-[var(--bg-card)] p-8 text-center dark:border-[#252c4d]">
-              <Wallet className="h-10 w-10 text-slate-300 dark:text-slate-600" />
-              <p className="text-[15px] font-bold text-slate-800 dark:text-[#eef0ff]">
-                Select an {tab === "agencies" ? "agency" : "driver"}
-              </p>
-              <p className="max-w-xs text-xs text-slate-500 dark:text-[#8d94b8]">
-                View money summary and full transaction history with filters.
-              </p>
+          {/* Filter Chips: All · Agencies · Drivers · Pending only */}
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setFilterTab("all")}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                filterTab === "all"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-[var(--bg-main)] text-slate-600 hover:bg-slate-200 dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
+              }`}
+            >
+              {labels.all}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterTab("agency")}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                filterTab === "agency"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-[var(--bg-main)] text-slate-600 hover:bg-slate-200 dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
+              }`}
+            >
+              {labels.agencies}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterTab("driver")}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                filterTab === "driver"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-[var(--bg-main)] text-slate-600 hover:bg-slate-200 dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
+              }`}
+            >
+              {labels.drivers}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingOnly((p) => !p)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                pendingOnly
+                  ? "bg-amber-600 text-white"
+                  : "border border-dashed border-slate-300 text-slate-600 hover:bg-slate-100 dark:border-[#384069] dark:text-[#8d94b8] dark:hover:bg-[#252c4d]"
+              }`}
+            >
+              {labels.pendingOnly}
+            </button>
+          </div>
+
+          {/* Two Header Aggregates */}
+          <div className="mt-3 grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-[#252c4d] text-[11px]">
+            <div className="text-amber-700 dark:text-amber-400 font-bold truncate">
+              {labels.toGetSummary(formatRupees(toGetTotal), toGetCount)}
             </div>
-          ) : detailLoading && !agencyDetail && !driverDetail ? (
-            <div className="flex flex-1 items-center justify-center rounded-2xl border border-slate-200 bg-[var(--bg-card)] dark:border-[#252c4d]">
-              <Loader2 className="h-7 w-7 animate-spin text-indigo-500" />
+            <div className="text-indigo-600 dark:text-indigo-400 font-bold truncate text-right">
+              {labels.toGiveSummary(formatRupees(toGiveTotal), toGiveCount)}
+            </div>
+          </div>
+        </div>
+
+        {/* People List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-[#252c4d]">
+          {listLoading && parties.length === 0 ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-6 w-6 animate-spin text-indigo-500" />
+            </div>
+          ) : parties.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">
+              No people found matching your criteria.
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden sm:pr-0.5">
-              <div className="flex items-start gap-2">
-                <button
-                  type="button"
-                  className="mt-1 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 sm:hidden dark:hover:bg-white/5"
-                  onClick={clearDetail}
-                >
-                  <ArrowLeft className="h-5 w-5" />
-                </button>
-                <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-2">
+            parties.map((p, idx) => (
+              <PartyListRow
+                key={p.id}
+                party={p}
+                index={idx}
+                isSelected={p.id === selectedPartyId}
+                onSelect={selectParty}
+                labels={labels}
+              />
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* ── Right Pane: Account Details & Table ──────────────── */}
+      <div
+        className={`${
+          selectedPartyId ? "flex" : "hidden md:flex"
+        } flex-1 flex-col overflow-hidden bg-[var(--bg-main)]`}
+      >
+        {!selectedPartyId ? (
+          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-slate-400">
+            <h3 className="text-base font-bold text-slate-700 dark:text-slate-300">
+              Select a person to view their account
+            </h3>
+            <p className="mt-1 text-xs">
+              Pick an agency or driver from the list on the left
+            </p>
+          </div>
+        ) : detailLoading && !ledger ? (
+          <div className="flex flex-1 items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {/* Detail Top Header */}
+            <div className="shrink-0 border-b border-slate-200 bg-[var(--bg-card)] p-4 dark:border-[#252c4d]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPartyId(null)}
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 md:hidden dark:hover:bg-[#252c4d]"
+                  >
+                    <ArrowLeft className="h-5 w-5" />
+                  </button>
                   <div className="min-w-0">
-                    <h2 className="truncate text-[22px] font-extrabold tracking-tight text-slate-900 dark:text-[#eef0ff]">
-                      {selectedTitle}
-                      {selectedSubtitle &&
-                      selectedSubtitle !== "Agency" &&
-                      selectedSubtitle !== "Driver" &&
-                      !selectedTitle.includes(selectedSubtitle)
-                        ? ` · ${selectedSubtitle}`
-                        : ""}
-                    </h2>
-                    <p className="text-[13px] text-slate-500 dark:text-[#8d94b8]">
-                      Transaction history
-                      {detailLoading ? " · Updating…" : ""}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">
+                        {ledger?.party.displayName || selectedParty?.name}
+                      </h2>
+                      {isDualRole && (
+                        <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">
+                          {labels.roleDual}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-[#8d94b8]">
+                      {ledger?.party.phone || selectedParty?.phone || "No phone"}
                     </p>
                   </div>
-                  {tab === "agencies" && agencyCards ? (
-                    <button
-                      type="button"
-                      onClick={() => void openAgencyPdfExport()}
-                      disabled={pdfProfileLoading}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
-                    >
-                      {pdfProfileLoading ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <FileDown className="h-3.5 w-3.5" />
-                      )}
-                      PDF
-                    </button>
-                  ) : null}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={`/transaction?partyId=${selectedPartyId}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{labels.addMoneyEntry}</span>
+                  </Link>
                 </div>
               </div>
+            </div>
 
-              {/* KPIs */}
-              {tab === "agencies" && agencyCards && (
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                  <div className="rounded-[18px] bg-gradient-to-br from-indigo-900 to-violet-700 px-5 py-[18px] text-white">
-                    <span className="block text-[13px] font-bold">
-                      Grand total
-                    </span>
-                    <small className="text-xs text-white/75">
-                      All time · Bulk {fmtCurrency(agencyCards.bulkTotal)}
-                      {agencyCards.ownerProfit > 0
-                        ? ` · Vehicle agency cost ${fmtCurrency(agencyCards.ownerProfit)}`
-                        : ""}
-                    </small>
-                    <b className="mt-2 block text-[28px] font-extrabold tracking-tight">
-                      {fmtCardCurrency(agencyCards.grandTotal)}
-                    </b>
+            {/* Scrollable Main Detail Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              {/* Single Hero Card */}
+              <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-5 shadow-xs dark:border-[#252c4d]">
+                <div className="text-xs sm:text-sm font-medium text-slate-500 dark:text-[#8d94b8]">
+                  {heroData.sentence}
+                </div>
+                <div className="mt-1">
+                  <div className={`text-3xl font-extrabold sm:text-4xl ${heroData.amountColor}`}>
+                    {formatRupees(heroData.amount)}
                   </div>
-                  <div className="rounded-[18px] border border-slate-200 bg-[var(--bg-card)] px-5 py-[18px] dark:border-[#252c4d]">
-                    <span className="block text-[13px] font-bold text-slate-800 dark:text-[#eef0ff]">
-                      Received
-                    </span>
-                    <small className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                      All time · Cash in
-                    </small>
-                    <b className="mt-2 block text-[28px] font-extrabold tracking-tight text-emerald-600 dark:text-[#34d399]">
-                      {fmtCurrency(agencyCards.received)}
-                    </b>
-                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-[#252c4d]">
-                      <div
-                        className="h-full min-w-[3px] rounded-full bg-emerald-500"
-                        style={{ width: `${receivedPct}%` }}
-                      />
+                </div>
+
+                {/* Expandable "How is this calculated?" */}
+                <button
+                  type="button"
+                  onClick={() => setCalculatedOpen((o) => !o)}
+                  className="mt-3.5 inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-700 dark:text-[#a5b4fc]"
+                >
+                  {calculatedOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                  <span>{labels.howIsThisCalculated}</span>
+                </button>
+
+                {calculatedOpen && (
+                  <div className="mt-3.5 border-t border-slate-100 pt-3 dark:border-[#252c4d]">
+                    <div className="space-y-1.5 max-w-md text-xs">
+                      {heroData.breakdown.map((item: { label: string; amount: number; sign?: string }, idx: number) => (
+                        <div key={idx} className="flex items-center justify-between py-0.5">
+                          <span className="text-slate-600 dark:text-[#c8cce8]">{item.label}</span>
+                          <span className="font-mono font-medium text-slate-900 dark:text-white">
+                            {item.sign && <span className="mr-1 text-slate-400">{item.sign}</span>}
+                            {formatRupees(item.amount)}
+                          </span>
+                        </div>
+                      ))}
+                      <div className="border-t border-slate-200 pt-2 dark:border-[#252c4d] flex items-center justify-between font-bold text-slate-900 dark:text-white">
+                        <span>{heroData.finalLabel}</span>
+                        <span className={`font-mono text-sm ${heroData.amountColor}`}>{formatRupees(heroData.amount)}</span>
+                      </div>
                     </div>
                   </div>
-                  <div className="rounded-[18px] border border-slate-200 bg-[var(--bg-card)] px-5 py-[18px] dark:border-[#252c4d]">
-                    <span className="block text-[13px] font-bold text-slate-800 dark:text-[#eef0ff]">
-                      Remaining
-                    </span>
-                    <small className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                      All time · Still to settle (can be negative)
-                    </small>
-                    <b className="mt-2 block text-[28px] font-extrabold tracking-tight text-indigo-600 dark:text-[#a5b4fc]">
-                      {fmtCardCurrency(agencyCards.remaining)}
-                    </b>
+                )}
+              </div>
+
+              {/* Summary breakdown cards — always visible */}
+              {ledger?.summary && (() => {
+                const s = ledger.summary;
+                const name = ledger.party.displayName || selectedParty?.name || "Person";
+
+                if (roleViewTab === "agency") {
+                  const cards = [
+                    {
+                      label: "Total bills",
+                      value: s.agencyBilled ?? 0,
+                      sublabel: "Trips & duties booked",
+                      color: "text-amber-700 dark:text-amber-300",
+                      bg: "bg-amber-50/60 dark:bg-amber-500/10",
+                      border: "border-amber-200 dark:border-amber-500/30",
+                    },
+                    {
+                      label: "Money received",
+                      value: s.agencyReceived ?? 0,
+                      sublabel: `Paid by ${name}`,
+                      color: "text-emerald-700 dark:text-emerald-300",
+                      bg: "bg-emerald-50/60 dark:bg-emerald-500/10",
+                      border: "border-emerald-200 dark:border-emerald-500/30",
+                    },
+                    {
+                      label: "Still to get",
+                      value: Math.max(0, s.agencyOutstanding ?? 0),
+                      sublabel: "Bills − received",
+                      color: "text-indigo-700 dark:text-indigo-300",
+                      bg: "bg-indigo-50/60 dark:bg-indigo-500/10",
+                      border: "border-indigo-200 dark:border-indigo-500/30",
+                    },
+                  ];
+                  return (
+                    <div className="grid grid-cols-3 gap-3">
+                      {cards.map((c) => (
+                        <div key={c.label} className={`rounded-xl border p-3.5 ${c.bg} ${c.border}`}>
+                          <div className={`text-lg font-extrabold tabular-nums ${c.color}`}>
+                            {formatRupees(c.value)}
+                          </div>
+                          <div className="mt-0.5 text-xs font-bold text-slate-700 dark:text-[#c8cce8]">{c.label}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8d94b8]">{c.sublabel}</div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+
+                if (roleViewTab === "driver") {
+                  const cards = [
+                    {
+                      label: "Driver earned",
+                      value: s.driverEarned ?? 0,
+                      sublabel: "From trips driven",
+                      color: "text-purple-700 dark:text-purple-300",
+                      bg: "bg-purple-50/60 dark:bg-purple-500/10",
+                      border: "border-purple-200 dark:border-purple-500/30",
+                    },
+                    {
+                      label: "Paid so far",
+                      value: s.driverPaid ?? 0,
+                      sublabel: "Salary + advances",
+                      color: "text-emerald-700 dark:text-emerald-300",
+                      bg: "bg-emerald-50/60 dark:bg-emerald-500/10",
+                      border: "border-emerald-200 dark:border-emerald-500/30",
+                    },
+                    {
+                      label: "Still to give",
+                      value: Math.max(0, s.driverPayable ?? 0),
+                      sublabel: "Earned − paid",
+                      color: "text-indigo-700 dark:text-indigo-300",
+                      bg: "bg-indigo-50/60 dark:bg-indigo-500/10",
+                      border: "border-indigo-200 dark:border-indigo-500/30",
+                    },
+                  ];
+                  return (
+                    <div className="grid grid-cols-3 gap-3">
+                      {cards.map((c) => (
+                        <div key={c.label} className={`rounded-xl border p-3.5 ${c.bg} ${c.border}`}>
+                          <div className={`text-lg font-extrabold tabular-nums ${c.color}`}>
+                            {formatRupees(c.value)}
+                          </div>
+                          <div className="mt-0.5 text-xs font-bold text-slate-700 dark:text-[#c8cce8]">{c.label}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8d94b8]">{c.sublabel}</div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+
+                // "all" / Everything tab
+                const cards = [
+                  {
+                    label: "Total bills",
+                    value: s.agencyBilled ?? 0,
+                    sublabel: "Agency trips booked",
+                    color: "text-amber-700 dark:text-amber-300",
+                    bg: "bg-amber-50/60 dark:bg-amber-500/10",
+                    border: "border-amber-200 dark:border-amber-500/30",
+                  },
+                  {
+                    label: "Driver earned",
+                    value: s.driverEarned ?? 0,
+                    sublabel: "Trips he drove",
+                    color: "text-purple-700 dark:text-purple-300",
+                    bg: "bg-purple-50/60 dark:bg-purple-500/10",
+                    border: "border-purple-200 dark:border-purple-500/30",
+                  },
+                  {
+                    label: "Money received",
+                    value: s.agencyReceived ?? 0,
+                    sublabel: `Paid by ${name}`,
+                    color: "text-emerald-700 dark:text-emerald-300",
+                    bg: "bg-emerald-50/60 dark:bg-emerald-500/10",
+                    border: "border-emerald-200 dark:border-emerald-500/30",
+                  },
+                  {
+                    label: "Money given",
+                    value: s.driverPaid ?? 0,
+                    sublabel: `Salary & advances`,
+                    color: "text-slate-700 dark:text-slate-300",
+                    bg: "bg-slate-50/60 dark:bg-slate-500/10",
+                    border: "border-slate-200 dark:border-slate-700",
+                  },
+                ];
+                // Filter out zero-value cards for clean display
+                const visibleCards = cards.filter((c) => c.value > 0.01);
+                if (visibleCards.length === 0) return null;
+                return (
+                  <div className={`grid gap-3 ${visibleCards.length === 4 ? "grid-cols-2 sm:grid-cols-4" : visibleCards.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+                    {visibleCards.map((c) => (
+                      <div key={c.label} className={`rounded-xl border p-3.5 ${c.bg} ${c.border}`}>
+                        <div className={`text-lg font-extrabold tabular-nums ${c.color}`}>
+                          {formatRupees(c.value)}
+                        </div>
+                        <div className="mt-0.5 text-xs font-bold text-slate-700 dark:text-[#c8cce8]">{c.label}</div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8d94b8]">{c.sublabel}</div>
+                      </div>
+                    ))}
                   </div>
+                );
+              })()}
+
+              {/* Sub-tabs for Dual-Role: [ Everything ] [ As Agency ] [ As Driver ] */}
+              {isDualRole && (
+                <div className="flex gap-1.5 rounded-xl bg-[var(--bg-card)] border border-slate-200 p-1 w-fit dark:border-[#252c4d]">
+                  <button
+                    type="button"
+                    onClick={() => setRoleViewTab("all")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      roleViewTab === "all"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-[#8d94b8] dark:hover:text-white"
+                    }`}
+                  >
+                    {labels.tabEverything}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoleViewTab("agency")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      roleViewTab === "agency"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-[#8d94b8] dark:hover:text-white"
+                    }`}
+                  >
+                    {labels.tabAsAgency}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoleViewTab("driver")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      roleViewTab === "driver"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-[#8d94b8] dark:hover:text-white"
+                    }`}
+                  >
+                    {labels.tabAsDriver}
+                  </button>
                 </div>
               )}
 
-              {tab === "drivers" && driverCards && (
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                  <div className="rounded-[18px] bg-gradient-to-br from-indigo-900 to-violet-700 px-5 py-[18px] text-white">
-                    <span className="block text-[13px] font-bold">
-                      Grand total
-                    </span>
-                    <small className="text-xs text-white/75">
-                      All time · Bata + bulk advances from trips
-                    </small>
-                    <b className="mt-2 block text-[28px] font-extrabold tracking-tight">
-                      {fmtCurrency(driverCards.grandTotal)}
-                    </b>
-                    {(driverCards.driverBata > 0 ||
-                      driverCards.personalExpenses > 0 ||
-                      driverCards.bulkAmount > 0) && (
-                      <span className="mt-1 block text-xs font-medium text-white/90">
-                        (driver bata: {driverCards.driverBata}, personal expense:{" "}
-                        {driverCards.personalExpenses}, bulk amount:{" "}
-                        {driverCards.bulkAmount})
-                      </span>
-                    )}
-                  </div>
-                  <div className="rounded-[18px] border border-slate-200 bg-[var(--bg-card)] px-5 py-[18px] dark:border-[#252c4d]">
-                    <span className="block text-[13px] font-bold dark:text-[#eef0ff]">
-                      Paid
-                    </span>
-                    <small className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                      All time · Paid to driver so far
-                    </small>
-                    <b className="mt-2 block text-[28px] font-extrabold text-emerald-600 dark:text-[#34d399]">
-                      {fmtCurrency(driverCards.paid)}
-                    </b>
-                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-[#252c4d]">
-                      <div
-                        className="h-full min-w-[3px] rounded-full bg-emerald-500"
-                        style={{ width: `${receivedPct}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div className="rounded-[18px] border border-slate-200 bg-[var(--bg-card)] px-5 py-[18px] dark:border-[#252c4d]">
-                    <span className="block text-[13px] font-bold dark:text-[#eef0ff]">
-                      To pay
-                    </span>
-                    <small className="text-xs text-slate-500 dark:text-[#8d94b8]">
-                      All time · Still owed to driver
-                    </small>
-                    <b className="mt-2 block text-[28px] font-extrabold text-indigo-600 dark:text-[#a5b4fc]">
-                      {fmtCardCurrency(driverCards.toPay)}
-                    </b>
-                    {(driverCards.driverBata > 0 ||
-                      driverCards.personalExpenses > 0 ||
-                      driverCards.bulkAmount > 0) && (
-                      <span className="mt-1 block text-xs font-medium text-slate-500 dark:text-[#8d94b8]">
-                        (driver bata: {driverCards.driverBata}, personal expense:{" "}
-                        {driverCards.personalExpenses}, bulk amount:{" "}
-                        {driverCards.bulkAmount})
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Transactions card — table scrolls inside fixed pane */}
-              <div
-                className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] dark:border-[#252c4d] ${
-                  detailLoading ? "opacity-70" : ""
-                }`}
-              >
-                <div className="flex flex-wrap items-center gap-2.5 px-4 py-3.5">
-                  <h3 className="text-base font-extrabold text-slate-900 dark:text-[#eef0ff]">
-                    Transactions
-                  </h3>
-                  <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-600 dark:bg-[#242a57] dark:text-[#a5b4fc]">
-                    {txRows.length}
-                  </span>
-                  <label className="flex w-40 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-[var(--bg-main)] px-2.5 sm:w-44 dark:border-[#252c4d]">
-                    <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              {/* Table Controls (Search, Month, Sort) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-y border-slate-200 py-2.5 dark:border-[#252c4d]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[var(--bg-card)] px-2.5 py-1.5 text-xs dark:border-[#252c4d]">
+                    <Search className="h-3.5 w-3.5 text-slate-400" />
                     <input
                       value={tableSearch}
                       onChange={(e) => setTableSearch(e.target.value)}
                       placeholder="Search…"
-                      className="w-full min-w-0 border-0 bg-transparent py-2 text-sm outline-none dark:text-[#eef0ff]"
+                      className="border-0 bg-transparent text-xs outline-none dark:text-white"
                     />
-                  </label>
+                  </div>
+
+                  <select
+                    value={detailMonth}
+                    onChange={(e) => setDetailMonth(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-[var(--bg-card)] px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-[#252c4d] dark:text-[#c8cce8]"
+                  >
+                    {MONTH_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+
                   <button
                     type="button"
-                    onClick={() =>
-                      setSortDir((s) => (s === "desc" ? "asc" : "desc"))
-                    }
-                    className="rounded-[10px] border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-[var(--bg-main)] dark:border-[#252c4d] dark:text-[#8d94b8]"
-                    title="Change sort order"
+                    onClick={() => setSortDir((s) => (s === "desc" ? "asc" : "desc"))}
+                    className="rounded-lg border border-slate-200 bg-[var(--bg-card)] px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:border-[#252c4d] dark:text-[#c8cce8]"
                   >
                     {sortDir === "desc" ? "↓ Newest" : "↑ Oldest"}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setFiltersOpen((o) => !o)}
-                    aria-expanded={filtersOpen}
-                    className={`inline-flex items-center gap-1.5 rounded-[10px] border px-3 py-2 text-xs font-semibold transition ${
-                      filtersOpen || filterBadgeCount
-                        ? "border-indigo-500 bg-indigo-50 text-indigo-600 dark:border-indigo-400 dark:bg-[#242a57] dark:text-[#a5b4fc]"
-                        : "border-slate-200 text-slate-500 hover:bg-[var(--bg-main)] dark:border-[#252c4d] dark:text-[#8d94b8]"
-                    }`}
-                  >
-                    <Settings2 className="h-3.5 w-3.5" />
-                    Filters
-                    {filterBadgeCount > 0 && (
-                      <em className="not-italic rounded-full bg-indigo-600 px-1.5 text-[11px] font-bold text-white">
-                        {filterBadgeCount}
-                      </em>
-                    )}
-                  </button>
                 </div>
+              </div>
 
-                {!filtersOpen && filterBadgeCount > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5">
-                    {detailMonth !== "all_time" && (
-                      <ActivePill
-                        label={
-                          MONTH_OPTIONS.find((o) => o.value === detailMonth)
-                            ?.label || detailMonth
-                        }
-                        onClear={() => setDetailMonth("all_time")}
-                      />
-                    )}
-                    {(dateFrom || dateTo) && (
-                      <ActivePill
-                        label={`${dateFrom || "…"} → ${dateTo || "…"}`}
-                        onClear={() => {
-                          setDateFrom("");
-                          setDateTo("");
-                        }}
-                      />
-                    )}
-                    {typeFilter !== "all" && (
-                      <ActivePill
-                        label={typeFilter}
-                        onClear={() => setTypeFilter("all")}
-                      />
-                    )}
+              {/* Transactions Ledger (Desktop: 4 columns, Mobile: 2-line cards) */}
+              {filteredRows.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-12 text-center text-slate-400 dark:border-[#252c4d]">
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                    No transactions found
+                  </p>
+                  <p className="text-xs mt-1">Try selecting a different month or search term</p>
+                </div>
+              ) : (
+                <>
+                  {isDesktop ? (
+                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-xs dark:border-[#252c4d]">
+                      <table className="w-full table-fixed border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-[var(--bg-main)] text-xs font-bold text-slate-500 dark:border-[#252c4d] dark:text-[#8d94b8]">
+                            <th className="w-[104px] px-4 py-3">Date</th>
+                            <th className="px-4 py-3">What happened</th>
+                            <th className="w-[112px] px-4 py-3 text-right">Amount</th>
+                            <th className="w-[168px] px-4 py-3 text-right">Balance</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#252c4d]">
+                          {visibleRows.map((r) => (
+                            <LedgerTableRow
+                              key={r.id}
+                              row={r}
+                              roleViewTab={roleViewTab}
+                              onClick={handleRowClick}
+                            />
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {visibleRows.map((r) => (
+                        <LedgerCardRow
+                          key={r.id}
+                          row={r}
+                          roleViewTab={roleViewTab}
+                          onClick={handleRowClick}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {visibleCount < filteredRows.length && (
                     <button
                       type="button"
-                      onClick={clearFilters}
-                      className="ml-1 text-xs font-bold text-indigo-600 dark:text-[#a5b4fc]"
+                      onClick={() =>
+                        setPageState({ key: pageResetKey, count: visibleCount + ROWS_PAGE })
+                      }
+                      className="mx-auto block rounded-lg border border-slate-200 bg-[var(--bg-card)] px-4 py-2 text-xs font-bold text-indigo-600 hover:bg-slate-50 dark:border-[#252c4d] dark:text-[#a5b4fc]"
                     >
-                      Clear all
+                      Show more ({filteredRows.length - visibleCount} remaining)
                     </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Slide-Over Row Details Drawer ─────────────────── */}
+      {drawerRow && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs transition"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setDrawerRow(null)}
+        >
+          <div
+            className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[var(--bg-card)] shadow-2xl dark:border-[#252c4d]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-[#252c4d]">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                Transaction details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDrawerRow(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#252c4d]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Drawer Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+              {/* Top Amount & Title */}
+              <div className="rounded-xl border border-slate-100 bg-[var(--bg-main)] p-4 dark:border-[#252c4d]">
+                <div className="text-slate-500 text-[11px]">
+                  {parseWhatHappened(drawerRow).title}
+                </div>
+                <div className="mt-1 text-2xl font-black text-slate-900 dark:text-white">
+                  {formatRupees(drawerRow.amount)}
+                </div>
+                <div className="mt-1 font-mono font-bold text-xs">
+                  {getRowBalanceText(drawerRow.runningBalance, roleViewTab).text}
+                </div>
+              </div>
+
+              {/* Attributes Grid */}
+              <div className="space-y-3">
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                  <span className="text-slate-500">Date</span>
+                  <span className="font-medium text-slate-900 dark:text-white">
+                    {formatDate(drawerRow.date)}{" "}
+                    {formatTime(drawerRow.date) !== "—" && formatTime(drawerRow.date)}
+                  </span>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                  <span className="text-slate-500">Paid by</span>
+                  <span className="font-medium text-slate-900 dark:text-white">
+                    {formatPaymentMethod(drawerRow.method)}
+                  </span>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                  <span className="text-slate-500">Role</span>
+                  <span className="font-medium capitalize text-slate-900 dark:text-white">
+                    {drawerRow.role}
+                  </span>
+                </div>
+
+                {(drawerRow as any).bata != null && (
+                  <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                    <span className="text-slate-500">Bata</span>
+                    <span className="font-mono font-medium text-slate-900 dark:text-white">
+                      {formatRupees((drawerRow as any).bata)}
+                    </span>
                   </div>
                 )}
 
-                {filtersOpen && (
-                  <div className="flex flex-wrap items-center gap-2.5 border-y border-slate-200 bg-[var(--bg-main)] px-4 py-2.5 dark:border-[#252c4d]">
-                    <select
-                      value={detailMonth}
-                      onChange={(e) => setDetailMonth(e.target.value)}
-                      aria-label="Month"
-                      className={fieldCls + " max-w-[180px]"}
-                    >
-                      {MONTH_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="flex items-center gap-1.5 text-slate-400">
-                      <DatePicker
-                        value={dateFrom}
-                        onChange={(v) => {
-                          setDateFrom(v);
-                          if (v && dateTo && dateTo < v) setDateTo("");
-                        }}
-                        aria-label="From date"
-                        className={fieldCls}
-                      />
-                      <span>→</span>
-                      <DatePicker
-                        value={dateTo}
-                        min={dateFrom || undefined}
-                        onChange={(v) => {
-                          setDateTo(v);
-                          if (v && dateFrom && v < dateFrom) setDateFrom("");
-                        }}
-                        aria-label="To date"
-                        className={fieldCls}
-                      />
-                    </div>
-                    <div className="flex gap-1 rounded-xl border border-slate-200 bg-[var(--bg-card)] p-1 dark:border-[#252c4d]">
-                      {(tab === "drivers"
-                        ? ([
-                            ["all", "All"],
-                            ["Vehicle", "Vehicle"],
-                            ["Bulk", "Bulk"],
-                            ["Salary", "Salary"],
-                            ["Advance", "Advance"],
-                          ] as const)
-                        : ([
-                            ["all", "All"],
-                            ["Bulk", "Bulk"],
-                            ["Vehicle", "Vehicle"],
-                            ["Cash in", "Cash in"],
-                            ["Cash out", "Cash out"],
-                          ] as const)
-                      ).map(([k, label]) => (
-                        <button
-                          key={k}
-                          type="button"
-                          onClick={() => setTypeFilter(k)}
-                          className={`rounded-[9px] px-3 py-1.5 text-xs font-semibold transition ${
-                            typeFilter === k
-                              ? "bg-[var(--bg-main)] text-indigo-600 shadow-sm dark:text-[#a5b4fc]"
-                              : "text-slate-500 dark:text-[#8d94b8]"
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    {hasActiveFilters && (
-                      <button
-                        type="button"
-                        onClick={clearFilters}
-                        className="ml-auto text-xs font-bold text-indigo-600 dark:text-[#a5b4fc]"
-                      >
-                        Clear
-                      </button>
-                    )}
+                {(drawerRow as any).driverExpenses != null && (drawerRow as any).driverExpenses > 0 && (
+                  <div className="flex justify-between py-1 border-b border-slate-100 dark:border-[#252c4d]">
+                    <span className="text-slate-500">Driver's own expenses</span>
+                    <span className="font-mono font-medium text-slate-900 dark:text-white">
+                      {formatRupees((drawerRow as any).driverExpenses)}
+                    </span>
                   </div>
                 )}
 
-                {txRows.length === 0 ? (
-                  <div className="px-4 py-11 text-center text-slate-500 dark:text-[#8d94b8]">
-                    <b className="mb-1 block text-[15px] text-slate-800 dark:text-[#eef0ff]">
-                      {rawTxCount
-                        ? "Nothing matches these filters"
-                        : "No transactions yet"}
-                    </b>
-                    {rawTxCount
-                      ? "Clear the filters to see all entries."
-                      : `Record a payment for ${selectedTitle} to see it here.`}
-                  </div>
-                ) : (
-                  <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-                    <table className="w-full min-w-[640px] border-collapse text-sm">
-                      <thead>
-                        <tr className="bg-[var(--bg-main)] text-left text-xs font-semibold text-slate-500 dark:text-[#8d94b8]">
-                          <th className="px-[18px] py-2.5">Date</th>
-                          <th className="px-[18px] py-2.5">Time</th>
-                          <th className="px-[18px] py-2.5">Month</th>
-                          <th className="px-[18px] py-2.5">Type</th>
-                          <th className="px-[18px] py-2.5">Method</th>
-                          <th className="px-[18px] py-2.5">Notes</th>
-                          <th className="px-[18px] py-2.5 text-right">
-                            Amount
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {txRows.map((r) => {
-                          const isIn = r.flow === "in";
-                          const canOpenTripDetail =
-                            (r.type === "Bulk" || r.type === "Vehicle") &&
-                            Boolean(r.tripDetail);
-                          return (
-                            <tr
-                              key={r.id}
-                              className={`border-t border-slate-100 hover:bg-[var(--bg-main)] dark:border-[#252c4d] ${
-                                canOpenTripDetail ? "cursor-pointer" : ""
-                              }`}
-                              onClick={() => {
-                                if (canOpenTripDetail && r.tripDetail) {
-                                  setTripDetailOpen(r.tripDetail);
-                                }
-                              }}
-                            >
-                              <td className="whitespace-nowrap px-[18px] py-3.5 font-medium text-slate-800 dark:text-[#eef0ff]">
-                                {formatDate(r.date)}
-                              </td>
-                              <td className="whitespace-nowrap px-[18px] py-3.5 font-mono tabular-nums text-slate-500 dark:text-[#8d94b8]">
-                                {formatTime(r.date)}
-                              </td>
-                              <td className="whitespace-nowrap px-[18px] py-3.5 text-slate-600 dark:text-[#8d94b8]">
-                                {formatMonth(r.date)}
-                              </td>
-                              <td className="px-[18px] py-3.5">
-                                <span
-                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${txTypeBadgeClass(
-                                    r.type,
-                                  )}`}
-                                >
-                                  {r.type}
-                                </span>
-                              </td>
-                              <td className="px-[18px] py-3.5 capitalize text-slate-600 dark:text-[#8d94b8]">
-                                {String(r.method).replace(/_/g, " ")}
-                              </td>
-                              <td className="max-w-[220px] px-[18px] py-3.5 text-slate-500 dark:text-[#8d94b8]">
-                                {r.notes ? (
-                                  <button
-                                    type="button"
-                                    title="View full notes"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setNotesPreview({
-                                        title: `${r.type} · Notes`,
-                                        body: r.notes,
-                                      });
-                                    }}
-                                    className="block w-full truncate text-left text-slate-500 underline-offset-2 hover:text-indigo-600 hover:underline dark:text-[#8d94b8] dark:hover:text-[#a5b4fc]"
-                                  >
-                                    {r.notes}
-                                  </button>
-                                ) : (
-                                  "—"
-                                )}
-                              </td>
-                              <td
-                                className={`whitespace-nowrap px-[18px] py-3.5 text-right font-extrabold tabular-nums ${
-                                  isIn
-                                    ? "text-emerald-600 dark:text-[#34d399]"
-                                    : "text-rose-600 dark:text-[#fda4af]"
-                                }`}
-                              >
-                                {isIn ? "+" : "−"}
-                                {fmtCurrency(r.amount)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                {drawerRow.notes && (
+                  <div className="pt-2">
+                    <span className="block text-slate-500 mb-1">Notes</span>
+                    <div className="rounded-lg bg-[var(--bg-main)] p-3 text-slate-700 dark:text-[#c8cce8] whitespace-pre-wrap">
+                      {drawerRow.notes}
+                    </div>
                   </div>
                 )}
               </div>
             </div>
-          )}
-        </section>
-      </div>
-      {notesPreview && (
-        <NotesPreviewDialog
-          title={notesPreview.title}
-          body={notesPreview.body}
-          onClose={() => setNotesPreview(null)}
-        />
+          </div>
+        </div>
       )}
+
+      {/* ── Trip Detail Modal (Vehicle or Bulk) ───────────── */}
       {tripDetailOpen && (
         <AgencyTxTripDetailModal
           detail={tripDetailOpen}
-          agencyId={
-            (tripDetailOpen.kind === "bulk" && tripDetailOpen.agencyId) ||
-            selectedAgencyId ||
-            ""
-          }
-          agencyName={
-            (tripDetailOpen.kind === "bulk" && tripDetailOpen.agencyName) ||
-            (tab === "agencies" ? selectedTitle : "")
-          }
-          resolveAgencyLabel={(agencyName) => {
-            if (!agencyName?.trim()) return "—";
-            const match = agencies.find(
-              (a) =>
-                String(a.name || "")
-                  .trim()
-                  .toLowerCase() === agencyName.trim().toLowerCase(),
-            );
-            return match ? formatAgencyLabel(match) : agencyName;
-          }}
           onClose={() => setTripDetailOpen(null)}
-          onUpdated={() => {
-            if (tab === "agencies" && selectedAgencyId) {
-              void loadAgencyDetail(selectedAgencyId, detailMonth);
-            } else if (tab === "drivers" && selectedDriverId) {
-              void loadDriverDetail(selectedDriverId, detailMonth);
-            }
-          }}
-        />
-      )}
-      {pdfExportOpen && tab === "agencies" && agencyCards && (
-        <AgencyTxPdfExportDialog
-          agencyName={selectedTitle}
-          ownerName={pdfOwnerName}
-          companyName={pdfCompanyName}
-          summary={{
-            grandTotal: agencyCards.grandTotal,
-            paid: agencyCards.received,
-            remaining: agencyCards.remaining,
-          }}
-          rows={agencyPdfRows}
-          onClose={() => setPdfExportOpen(false)}
         />
       )}
     </div>
-  );
-}
-
-function EntityRow({
-  name,
-  phone,
-  kind,
-  color,
-  selected,
-  remaining,
-  onClick,
-}: {
-  name: string;
-  phone: string;
-  kind: string;
-  color: string;
-  selected: boolean;
-  remaining?: number | null;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex w-full items-center gap-3 rounded-[14px] border p-2.5 text-left transition ${
-        selected
-          ? "border-indigo-500 bg-indigo-50/80 dark:border-indigo-400 dark:bg-[#242a57]"
-          : "border-transparent hover:bg-[var(--bg-main)] dark:hover:bg-white/[0.04]"
-      }`}
-    >
-      <span
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[13px] font-extrabold text-white"
-        style={{ background: color }}
-      >
-        {initials(name)}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center justify-between gap-1.5">
-          <span className="block truncate text-sm font-bold text-slate-900 dark:text-[#eef0ff]">
-            {name}
-          </span>
-          {remaining != null && (
-            <span
-              className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
-                remaining > 0
-                  ? "bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400"
-                  : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
-              }`}
-            >
-              {fmtCardCurrency(remaining)}
-            </span>
-          )}
-        </span>
-        <span className="block truncate text-xs text-slate-500 dark:text-[#8d94b8]">
-          {phone || kind}
-        </span>
-      </span>
-    </button>
-  );
-}
-
-function EmptyList({ label, hint }: { label: string; hint: string }) {
-  return (
-    <div className="px-4 py-10 text-center text-slate-500 dark:text-[#8d94b8]">
-      <b className="mb-1 block text-[15px] text-slate-800 dark:text-[#eef0ff]">
-        {label}
-      </b>
-      {hint}
-    </div>
-  );
-}
-
-function ActivePill({
-  label,
-  onClear,
-}: {
-  label: string;
-  onClear: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClear}
-      className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-600 dark:bg-[#242a57] dark:text-[#a5b4fc]"
-    >
-      {label}
-      <X className="h-3 w-3" />
-    </button>
   );
 }

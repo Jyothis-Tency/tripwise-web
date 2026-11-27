@@ -4,6 +4,7 @@ import type { HistoryTripItem, VehicleHistoryResponse } from '../vehicles/api';
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface Driver {
+  partyId?: string | null;
   _id: string;
   id?: string;
   firstName?: string;

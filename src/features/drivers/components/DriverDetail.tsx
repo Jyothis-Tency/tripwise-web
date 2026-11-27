@@ -20,6 +20,7 @@ import {
   Mail,
   Copy,
   Lock,
+  Repeat,
 } from "lucide-react";
 import type {
   Driver,
@@ -722,6 +723,8 @@ interface DriverDetailProps {
   onTabChange?: (tab: "details" | "salary") => void;
   onBack?: () => void;
   onEdit?: () => void;
+  /** Convert this driver to Agency + Driver (hidden when already linked). */
+  onConvert?: () => void;
   onBlockChange: () => void;
   onUpdated: () => void;
 }
@@ -732,6 +735,7 @@ export function DriverDetail({
   initialTab = "details",
   onTabChange,
   onEdit,
+  onConvert,
   onBlockChange,
 }: DriverDetailProps) {
   const { user } = useAuth();
@@ -814,6 +818,11 @@ export function DriverDetail({
                 Bulk Driver
               </span>
             )}
+            {driver.partyId && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold">
+                Driver + Agency
+              </span>
+            )}
           </div>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
@@ -833,6 +842,16 @@ export function DriverDetail({
           >
             <WhatsAppIcon className="h-3.5 w-3.5" /> Share credentials
           </button>
+          {onConvert && !driver.partyId ? (
+            <button
+              type="button"
+              onClick={onConvert}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3.5 py-2 text-xs font-bold backdrop-blur-sm transition hover:bg-white/30"
+              title="Also make this driver an agency"
+            >
+              <Repeat className="h-3.5 w-3.5" /> Make Agency + Driver
+            </button>
+          ) : null}
           {onEdit ? (
             <button
               type="button"
@@ -892,6 +911,32 @@ export function DriverDetail({
       </div>
 
     </div>
+  );
+}
+
+/** Details / Salary content without the driver hero + tab bar (for embedding in other pages). */
+export function DriverTabContent({
+  driver,
+  tab,
+}: {
+  driver: Driver;
+  tab: "details" | "salary";
+}) {
+  const { user } = useAuth();
+  const shareOnWhatsApp = () => {
+    openDriverCredentialsWhatsApp({
+      ownerName: user?.name?.trim() || user?.company?.trim() || "Owner",
+      ownerCompany: user?.company,
+      driverName: driverDisplayName(driver),
+      driverPhone: driver.phone || "",
+      loginId: driver.phone || driver.email || "",
+      password: driver.password || "",
+    });
+  };
+  return tab === "details" ? (
+    <DetailsTab driver={driver} onWhatsAppShare={shareOnWhatsApp} />
+  ) : (
+    <SalaryTab driver={driver} />
   );
 }
 

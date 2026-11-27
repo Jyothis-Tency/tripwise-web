@@ -1,4 +1,4 @@
-export type VehicleDetailTabId = "upcoming" | "live" | "history";
+export type VehicleDetailTabId = "upcoming" | "live" | "history" | "statistics";
 
 export type VehiclesUiPersisted = {
   search: string;
@@ -17,7 +17,9 @@ function defaultUi(): VehiclesUiPersisted {
 }
 
 function isDetailTab(v: unknown): v is VehicleDetailTabId {
-  return v === "upcoming" || v === "live" || v === "history";
+  return (
+    v === "upcoming" || v === "live" || v === "history" || v === "statistics"
+  );
 }
 
 export function loadVehiclesUi(): VehiclesUiPersisted {

@@ -188,6 +188,9 @@ function tripDriverName(t: TripItem) {
 const inputCls =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition-colors placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-white/10 dark:bg-white/5 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-500/30";
 
+const compactCls =
+  "rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none transition-colors focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-white/10 dark:bg-white/5 dark:text-slate-100";
+
 function Field({
   label,
   id,
@@ -1629,7 +1632,9 @@ function TripCashInModal({
 function VehicleHistoryTab({
   vehicle,
   resolveAgencyLabel,
+  view,
 }: {
+  view: "history" | "statistics";
   vehicle: Vehicle;
   resolveAgencyLabel: (agencyName?: string) => string;
 }) {
@@ -1670,10 +1675,12 @@ function VehicleHistoryTab({
     setLoading(true);
     setError(null);
     try {
+      const isStats = view === "statistics";
+      // History = paginated trip list. Statistics = totals only. Both use the same filters.
       const res = await fetchVehicleHistoryDetailed({
         vehicleId: vehicle._id,
-        page,
-        limit,
+        page: isStats ? 1 : page,
+        limit: isStats ? 1 : limit,
         status: selectedStatus,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
@@ -1686,7 +1693,7 @@ function VehicleHistoryTab({
     } finally {
       setLoading(false);
     }
-  }, [vehicle._id, page, limit, selectedStatus, startDate, endDate]);
+  }, [vehicle._id, view, page, limit, selectedStatus, startDate, endDate]);
 
   useEffect(() => {
     loadHistory();
@@ -1751,6 +1758,76 @@ function VehicleHistoryTab({
       ? (pagination.current ?? 1) < pagination.pages
       : false;
 
+  const filterBar = (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+          <select
+            value={selectedStatus}
+            onChange={(e) => {
+              setSelectedStatus(e.target.value as any);
+              setPage(1);
+            }}
+            aria-label="Status"
+            className={compactCls + " w-auto"}
+          >
+            <option value="all">All status</option>
+            <option value="completed">Completed</option>
+            <option value="in_progress">In Progress</option>
+            <option value="scheduled">Scheduled</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+
+          <div className="w-[140px]">
+            <DatePicker
+              value={startDate}
+              onChange={(v) => {
+                setStartDate(v);
+                setPage(1);
+                if (v && endDate && endDate < v) setEndDate("");
+              }}
+              placeholder="From date"
+              compact
+              aria-label="From date"
+            />
+          </div>
+          <span className="text-xs text-slate-400">–</span>
+          <div className="w-[140px]">
+            <DatePicker
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(v) => {
+                setEndDate(v);
+                setPage(1);
+                if (v && startDate && v < startDate) setStartDate("");
+              }}
+              placeholder="To date"
+              compact
+              aria-label="To date"
+            />
+          </div>
+
+          {(startDate || endDate || selectedStatus !== "all") && (
+            <button
+              type="button"
+              onClick={() => {
+                setStartDate("");
+                setEndDate("");
+                setSelectedStatus("all");
+                setPage(1);
+              }}
+              className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-300"
+            >
+              Clear
+            </button>
+          )}
+
+          {tripStats?.completed != null && (
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+              {tripStats?.completed ?? 0} completed trips
+            </span>
+          )}
+        </div>
+  );
+
   return (
     <div className="space-y-4">
       {editingTrip && (
@@ -1783,74 +1860,14 @@ function VehicleHistoryTab({
         />
       )}
 
-      {/* Filters card */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#1e2638] dark:bg-[#0e121d]/80">
-    <div className="space-y-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <div className="w-full sm:w-40">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                Status
-              </label>
-              <select
-                value={selectedStatus}
-                onChange={(e) => {
-                  setSelectedStatus(e.target.value as any);
-                  setPage(1);
-                }}
-                className={inputCls}
-                style={{ paddingTop: 8, paddingBottom: 8 }}
-              >
-                <option value="all">All</option>
-                <option value="completed">Completed</option>
-                <option value="in_progress">In Progress</option>
-                <option value="scheduled">Scheduled</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
-
-            <div className="w-full sm:flex-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                From Date
-              </label>
-              <DatePicker
-                value={startDate}
-                onChange={(v) => {
-                  setStartDate(v);
-                  setPage(1);
-                  if (v && endDate && endDate < v) setEndDate("");
-                }}
-                className={inputCls}
-              />
-            </div>
-
-            <div className="w-full sm:flex-1">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                To Date
-              </label>
-              <DatePicker
-                value={endDate}
-                min={startDate || undefined}
-                onChange={(v) => {
-                  setEndDate(v);
-                  setPage(1);
-                  if (v && startDate && v < startDate) setStartDate("");
-                }}
-                className={inputCls}
-              />
-            </div>
-          </div>
-
-          {tripStats?.completed != null && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {tripStats?.completed ?? 0} completed trips
-            </p>
-          )}
+      {/* Statistics (filters + cards) */}
+      {view === "statistics" && (
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">Statistics</h3>
+      {filterBar}
         </div>
-      </div>
-
-      {/* Statistics banner */}
-      {financialStats && (
-        <section>
+        {financialStats && (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             {(
               [
@@ -1912,10 +1929,25 @@ function VehicleHistoryTab({
               </div>
             ))}
           </div>
+        )}
+        {loading && !financialStats && (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-[66px] animate-pulse rounded-xl border border-slate-200 bg-white dark:border-[#1e2638] dark:bg-[#0e121d]/80"
+              />
+            ))}
+          </div>
+        )}
+        {error && <p className="py-2 text-center text-xs text-red-500">{error}</p>}
       </section>
       )}
 
       {/* Content */}
+      {view === "history" && (
+      <>
+        <div className="flex justify-end">{filterBar}</div>
         {loading ? (
         <div className="space-y-3">
           {Array.from({ length: 5 }).map((_, i) => (
@@ -2036,6 +2068,14 @@ function VehicleHistoryTab({
                       {formatMoney0(t.agencyCost)}
                     </div>
                   </div>
+                  <div className="rounded-lg border border-violet-200 bg-violet-50/60 p-2 dark:border-violet-500/30 dark:bg-violet-500/10">
+                    <div className="text-[11px] font-semibold text-violet-800 dark:text-violet-300">
+                      Total Cab Cost
+                    </div>
+                    <div className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
+                      {formatMoney0(t.cabCost)}
+                    </div>
+                  </div>
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 dark:border-emerald-500/30 dark:bg-emerald-500/10">
                     <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
                       Driver Salary
@@ -2073,9 +2113,11 @@ function VehicleHistoryTab({
           })}
         </div>
       )}
+      </>
+      )}
 
       {/* Pagination */}
-      {pagination && (pagination.pages ?? 1) > 1 && (
+      {view === "history" && pagination && (pagination.pages ?? 1) > 1 && (
         <div className="flex items-center justify-between pt-2">
           <button
             type="button"
@@ -2929,10 +2971,11 @@ function VehicleDetailPanel({
     return vehicle.status;
   };
 
-  const tabs: { key: "upcoming" | "live" | "history"; label: string }[] = [
+  const tabs: { key: "upcoming" | "live" | "history" | "statistics"; label: string }[] = [
     { key: "live", label: "Live Trip" },
     { key: "upcoming", label: "Upcoming Trips" },
     { key: "history", label: "History" },
+    { key: "statistics", label: "Statistics" },
   ];
 
   const allTrips: TripItem[] = Array.isArray(vehicle.trips)
@@ -3046,8 +3089,9 @@ function VehicleDetailPanel({
         {tab === "upcoming" && (
           <TripDriverTab mode="upcoming" vehicle={vehicle} {...tripCallbacks} />
         )}
-        {tab === "history" && (
+        {(tab === "history" || tab === "statistics") && (
           <VehicleHistoryTab
+            view={tab}
             vehicle={vehicle}
             resolveAgencyLabel={resolveAgencyLabel}
           />

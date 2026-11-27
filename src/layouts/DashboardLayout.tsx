@@ -15,7 +15,7 @@ const routeTitle: Record<string, string> = {
   "/trips": "Create New Trip",
   "/trip-confirmation": "Trip Confirmation",
   "/trip-confirmation/template": "Confirmation Template",
-  "/drivers": "Drivers",
+  "/drivers": "Drivers & Agencies",
   "/bulk-entry": "Bulk Entry",
   "/expenses": "Expenses",
   "/history": "History",

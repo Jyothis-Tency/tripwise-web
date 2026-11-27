@@ -153,4 +153,14 @@ export const ApiEndpoints = {
   partyPayments: (partyId: string) => `/owners/parties/${partyId}/payments`,
   partyLink: '/owners/parties/link',
   partyDuplicates: '/owners/parties/duplicates',
+
+  // ACCOUNTS (owner cash book)
+  accountsOptions: '/owners/accounts/options',
+  accountsStatement: '/owners/accounts/statement',
+  accountsConfig: '/owners/accounts/config',
+  accountsExport: '/owners/accounts/export',
+  accountsReport: '/owners/accounts/report',
+  accountsBalanceCheck: '/owners/accounts/balance-check',
+  accountsEntries: '/owners/accounts/entries',
+  accountsEntryById: (id: string) => `/owners/accounts/entries/${id}`,
 };

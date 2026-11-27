@@ -222,18 +222,16 @@ export function TransactionPage() {
     }
   }, [purposeConfig, purpose]);
 
-  // Filtered people for picker
+  // Filtered people for picker - show all matching parties
   const filteredParties = useMemo(() => {
-    if (!searchQuery.trim()) return parties.slice(0, 8);
+    if (!searchQuery.trim()) return parties;
     const q = searchQuery.trim().toLowerCase();
-    return parties
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.phone.includes(q) ||
-          p.phoneNormalized.includes(q),
-      )
-      .slice(0, 8);
+    return parties.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.phone.includes(q) ||
+        p.phoneNormalized.includes(q),
+    );
   }, [parties, searchQuery]);
 
   // Quick Amount Helpers
@@ -373,8 +371,8 @@ export function TransactionPage() {
   };
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto md:overflow-hidden bg-[var(--bg-main)] text-slate-800 dark:text-[#eef0ff]">
-      <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-4 py-3">
+    <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[var(--bg-main)] text-slate-800 dark:text-[#eef0ff]">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-1 flex-col px-4 py-3">
         {/* Top Header */}
         <div className="flex items-center justify-between gap-3 mb-3 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -433,15 +431,15 @@ export function TransactionPage() {
           </div>
         ) : (
           /* 2-column desktop layout: left = WHO, right = form */
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[2fr_3fr] md:grid-rows-[minmax(0,1fr)]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-[2fr_3fr] md:grid-rows-[minmax(0,1fr)] overflow-hidden">
             {/* 1. Who? Section */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-4 shadow-xs dark:border-[#252c4d] md:min-h-0">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
+            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-4 shadow-xs dark:border-[#252c4d] min-h-0 h-full overflow-hidden">
+              <label className="block shrink-0 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8d94b8]">
                 {labels.who}
               </label>
 
               {/* Search input */}
-              <div className="relative">
+              <div className="relative shrink-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
@@ -453,7 +451,7 @@ export function TransactionPage() {
               </div>
 
               {/* People Picker List */}
-              <div className="divide-y divide-slate-100 dark:divide-[#252c4d] max-h-64 min-h-0 flex-1 overflow-y-auto rounded-xl md:max-h-none border border-slate-100 dark:border-[#252c4d]">
+              <div className="divide-y divide-slate-100 dark:divide-[#252c4d] min-h-0 flex-1 overflow-y-auto rounded-xl border border-slate-100 dark:border-[#252c4d]">
                 {loadingParties ? (
                   <div className="py-6 text-center text-xs text-slate-400">
                     <Loader2 className="mx-auto h-5 w-5 animate-spin" />
@@ -528,7 +526,7 @@ export function TransactionPage() {
 
               {/* Status Sentence for Selected Person */}
               {selectedParty && (
-                <div className="rounded-xl bg-slate-50 p-3 text-xs font-semibold text-slate-700 dark:bg-[#1a203d] dark:text-[#c8cce8]">
+                <div className="shrink-0 rounded-xl bg-slate-50 p-3 text-xs font-semibold text-slate-700 dark:bg-[#1a203d] dark:text-[#c8cce8]">
                   {formatPartySentence(
                     selectedParty.name,
                     selectedParty.balance?.netBalance || 0,
@@ -540,7 +538,7 @@ export function TransactionPage() {
             </div>
 
             {/* RIGHT COLUMN: form sections */}
-            <div className="flex min-h-0 flex-col gap-3 md:overflow-y-auto">
+            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-0.5">
 
             {/* 2. What happened? (Direction & For) */}
             <div className="rounded-2xl border border-slate-200 bg-[var(--bg-card)] p-4 shadow-xs dark:border-[#252c4d] space-y-3">

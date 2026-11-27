@@ -21,6 +21,7 @@ const routeTitle: Record<string, string> = {
   "/history": "History",
   "/history/payout": "Agency Payout",
   "/cash-in-cash-out": "Cash In / Cash Out",
+  "/accounts": "Accounts",
   "/transaction": "Transaction",
   "/transaction-history": "Transaction History",
   "/reports": "Reports",

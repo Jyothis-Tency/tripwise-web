@@ -151,6 +151,7 @@ export function computeDriverSalaryBreakdown(trip: {
   driverSalary?: unknown;
   driverBata?: unknown;
   driver_bata?: unknown;
+  extraBata?: Array<{ amount?: unknown }>;
   extraPersonalExpenses?: unknown;
   totalPersonalExpense?: unknown;
   personalExpenses?: unknown;
@@ -161,13 +162,14 @@ export function computeDriverSalaryBreakdown(trip: {
   bulkAdvance?: unknown;
   expenses?: Array<{ paidBy?: string; paid_by?: string; amount?: unknown }>;
 }): DriverSalaryBreakdown {
+  // driverBata from the API already includes extra bata; raw driver_salary does not.
+  const extraBata = (trip.extraBata ?? []).reduce(
+    (sum, line) => sum + (Number(line?.amount) || 0),
+    0,
+  );
   const driverBata = roundMoney(
-    Number(
-      trip.driverBata ??
-        trip.driver_bata ??
-        trip.driver_salary ??
-        trip.driverSalary,
-    ) || 0,
+    Number(trip.driverBata ?? trip.driver_bata) ||
+      (Number(trip.driver_salary ?? trip.driverSalary) || 0) + extraBata,
   );
 
   let personalExpenses = 0;

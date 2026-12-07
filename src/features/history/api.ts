@@ -11,6 +11,9 @@ import {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+export type ExtraBataLine = { _id?: string; amount: number; reason: string };
+
+/** Extra bata lines are added on top of the vehicle-based bata. */
 export interface HistoryTrip {
   _id: string;
   id?: string;
@@ -59,6 +62,7 @@ export interface HistoryTrip {
   cabCost?: number;
   driver_salary?: number;
   driverBata?: number;
+  extraBata?: ExtraBataLine[];
   extraPersonalExpenses?: number;
   totalPersonalExpense?: number;
   totalDriverSalary?: number;
@@ -368,7 +372,8 @@ export function mapRawTripToHistoryTrip(t: any): HistoryTrip {
     agencyCost: t.agencyCost,
     cabCost: t.cabCost,
     driver_salary: t.driver_salary ?? t.driverSalary,
-    driverBata: t.driverBata ?? t.driver_bata ?? t.driver_salary ?? t.driverSalary,
+    driverBata: t.driverBata ?? t.driver_bata,
+    extraBata: t.extraBata,
     toll: t.toll,
     vehicleType: t.vehicleType,
     mobileNumber: t.mobileNumber,

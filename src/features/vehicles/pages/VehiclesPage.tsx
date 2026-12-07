@@ -27,6 +27,7 @@ import { resolveAgencyLabelFromName } from "../../../lib/agencyDisplay";
 import { fetchAgencies, type Agency } from "../../bulk-entry/api";
 import { DatePicker } from "../../../components/ui/DatePicker";
 import { TimePicker12h } from "../../../components/ui/TimePicker12h";
+import { ExtraBataEditor } from "../../history/components/ExtraBataEditor";
 import { todayIsoInAppTz } from "../../../lib/datePickerUtils";
 import { isoToHHmmInTz } from "../../../lib/timePickerUtils";
 import {
@@ -2454,6 +2455,13 @@ function TripDriverTab({
                       isCurrency
                       onSaved={onTripUpdated}
                     />
+                    <div className="col-span-full">
+                      <ExtraBataEditor
+                        tripId={activeTrip._id}
+                        lines={activeTrip.extraBata}
+                        onSaved={() => onTripUpdated?.(activeTrip)}
+                      />
+                    </div>
                     <div>
                       <span className="text-slate-400 block mb-0.5 uppercase">
                         Personal Exp.
@@ -2819,6 +2827,13 @@ function TripDriverTab({
                           isCurrency
                           onSaved={onTripUpdated}
                         />
+                        <div className="col-span-full">
+                          <ExtraBataEditor
+                            tripId={trip._id}
+                            lines={trip.extraBata}
+                            onSaved={() => onTripUpdated?.(trip)}
+                          />
+                        </div>
                         <div>
                           <span className="text-slate-400 block mb-0.5 text-[10px] uppercase">
                             Personal Exp.

@@ -28,6 +28,7 @@ import {
   isoToTimeInputInTz,
   fmtTripDuration,
 } from "../historyTimeUtils";
+import { ExtraBataEditor } from "./ExtraBataEditor";
 import { TimePicker12h } from "../../../components/ui/TimePicker12h";
 import { normalizeHHmm } from "../../../lib/timePickerUtils";
 import {
@@ -903,9 +904,25 @@ export function TripCard({
             </div>
             {E(
               "Driver Bata",
-              fmtCurrency(salaryBreakdown.driverBata),
+              fmtCurrency(trip.driver_salary),
               "driver_salary",
             )}
+            <ExtraBataEditor
+              tripId={trip._id}
+              lines={trip.extraBata}
+              readOnly={readOnly}
+              onSaved={(updatedTrip) => {
+                setTrip((prev) => {
+                  const next = mergeTripAfterInlineSave(
+                    prev,
+                    "extraBata",
+                    updatedTrip,
+                  );
+                  queueMicrotask(() => onTripUpdated?.(next));
+                  return next;
+                });
+              }}
+            />
             <DetailRow
               label="Extra personal expenses"
               value={fmtCurrency(salaryBreakdown.personalExpenses)}

@@ -1,6 +1,6 @@
 import apiClient from '../../services/axios';
 import { ApiEndpoints } from '../../services/apiEndpoints';
-import type { HistoryTrip } from '../history/api';
+import type { ExtraBataLine, HistoryTrip } from '../history/api';
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 
@@ -54,6 +54,7 @@ export interface TripItem {
   advance?: number;
   driver_salary?: number;
   driverBata?: number;
+  extraBata?: ExtraBataLine[];
   extraPersonalExpenses?: number;
   totalDriverSalary?: number;
   notes?: string;
@@ -133,6 +134,7 @@ export interface HistoryTripItem {
   totalCabCost?: number;
   driver_salary?: number;
   driverBata?: number;
+  extraBata?: ExtraBataLine[];
   extraPersonalExpenses?: number;
   totalPersonalExpense?: number;
   totalDriverSalary?: number;
@@ -183,7 +185,8 @@ function mapTrip(t: any): TripItem {
     agencyProfit: t.agencyProfit ?? t.ownerProfit,
     advance: t.advance,
     driver_salary: t.driver_salary,
-    driverBata: t.driverBata ?? t.driver_bata ?? t.driver_salary,
+    driverBata: t.driverBata ?? t.driver_bata,
+    extraBata: t.extraBata,
     extraPersonalExpenses:
       t.extraPersonalExpenses ??
       t.totalPersonalExpense ??
@@ -409,7 +412,8 @@ export async function fetchVehicleHistoryDetailed(params: {
       extraExpenses: t.extraExpenses,
       totalCabCost: t.totalCabCost,
       driver_salary: t.driver_salary,
-      driverBata: t.driverBata ?? t.driver_bata ?? t.driver_salary,
+      driverBata: t.driverBata ?? t.driver_bata,
+      extraBata: t.extraBata,
       extraPersonalExpenses:
         t.extraPersonalExpenses ??
         t.totalPersonalExpense ??
@@ -454,7 +458,8 @@ export function vehicleHistoryTripToHistoryTrip(t: HistoryTripItem): HistoryTrip
     agencyCost: t.agencyCost,
     cabCost: t.cabCost,
     driver_salary: t.driver_salary,
-    driverBata: t.driverBata ?? t.driver_salary,
+    driverBata: t.driverBata,
+    extraBata: t.extraBata,
     extraPersonalExpenses: t.extraPersonalExpenses,
     totalPersonalExpense: t.totalPersonalExpense,
     totalDriverSalary: t.totalDriverSalary,

@@ -1,3 +1,4 @@
+import { ExtraBataEditor } from "../../history/components/ExtraBataEditor";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Pencil, Wallet, X } from "lucide-react";
 import type { AgencyTxTripDetail } from "../agencyTxRows";
@@ -704,11 +705,16 @@ function VehicleTripSegmentCard({
               />
               <EditableVehicleRow
                 label="Driver Bata"
-                value={fmtMoney(salaryBreakdown.driverBata)}
+                value={fmtMoney(trip.driver_salary)}
                 rawSeed={trip.driver_salary}
                 fieldKey="driver_salary"
                 tripId={trip._id}
                 type="number"
+                onSaved={handleSaved}
+              />
+              <ExtraBataEditor
+                tripId={trip._id}
+                lines={trip.extraBata}
                 onSaved={handleSaved}
               />
               <StaticVehicleRow

@@ -192,10 +192,12 @@ function PartyDetail({
   party,
   onBack,
   onConverted,
+  onTripChanged,
 }: {
   party: PartyItem;
   onBack: () => void;
   onConverted: () => void;
+  onTripChanged: () => void;
 }) {
   const dual = isDual(party);
   const [ledger, setLedger] = useState<PartyLedgerResponse | null>(null);
@@ -206,6 +208,7 @@ function PartyDetail({
   const [editing, setEditing] = useState(false);
   const [converting, setConverting] = useState(false);
   const [driverReload, setDriverReload] = useState(0);
+  const [ledgerReload, setLedgerReload] = useState(0);
 
   useEffect(() => {
     if (!dual || !party.driverId) return;
@@ -240,7 +243,7 @@ function PartyDetail({
     return () => {
       cancelled = true;
     };
-  }, [party.id, dual]);
+  }, [party.id, dual, ledgerReload]);
 
   const b = party.balance;
   // Trips only (bulk + vehicle); money in/out entries live in "Full account".
@@ -595,7 +598,14 @@ function PartyDetail({
       )}
 
       {tripDetail && (
-        <AgencyTxTripDetailModal detail={tripDetail} onClose={() => setTripDetail(null)} />
+        <AgencyTxTripDetailModal
+          detail={tripDetail}
+          onClose={() => setTripDetail(null)}
+          onUpdated={() => {
+            setLedgerReload((v) => v + 1);
+            onTripChanged();
+          }}
+        />
       )}
 
       {editing && driver && (
@@ -788,6 +798,7 @@ export function PartiesPanel() {
             party={selected}
             onBack={() => setSelectedId(null)}
             onConverted={() => setReloadKey((k) => k + 1)}
+            onTripChanged={() => setReloadKey((k) => k + 1)}
           />
         ) : (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">

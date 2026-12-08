@@ -517,6 +517,9 @@ export function TransactionHistoryPage() {
   // Trip detail modal
   const [tripDetailOpen, setTripDetailOpen] = useState<AgencyTxTripDetail | null>(null);
 
+  // Bumped when a trip is edited in the modal, so balances and rows reload
+  const [dataVersion, setDataVersion] = useState(0);
+
   // Debounce the people-list search so we don't hit the API on every keystroke
   const [debouncedListSearch, setDebouncedListSearch] = useState("");
   useEffect(() => {
@@ -571,7 +574,7 @@ export function TransactionHistoryPage() {
     return () => {
       cancelled = true;
     };
-  }, [filterTab, debouncedListSearch, requestedPartyId, selectParty]);
+  }, [filterTab, debouncedListSearch, requestedPartyId, selectParty, dataVersion]);
 
   // Load ledger when selected party or role view changes
   useEffect(() => {
@@ -603,7 +606,7 @@ export function TransactionHistoryPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPartyId, roleViewTab, detailMonth]);
+  }, [selectedPartyId, roleViewTab, detailMonth, dataVersion]);
 
   const selectedParty = useMemo(() => {
     return parties.find((p) => p.id === selectedPartyId) || null;
@@ -1395,6 +1398,7 @@ export function TransactionHistoryPage() {
         <AgencyTxTripDetailModal
           detail={tripDetailOpen}
           onClose={() => setTripDetailOpen(null)}
+          onUpdated={() => setDataVersion((v) => v + 1)}
         />
       )}
     </div>

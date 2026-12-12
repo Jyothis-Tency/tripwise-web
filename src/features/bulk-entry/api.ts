@@ -302,6 +302,13 @@ export async function syncBulkEntry(payload: {
     status?: string;
     result?: string;
   }>;
+  /** Rows / cards the server refused to save, with the reason. */
+  errors?: Array<{
+    clientRowId?: string;
+    groupIndex?: number;
+    rowIndex?: number;
+    message?: string;
+  }>;
 }> {
   const res = await apiClient.post(ApiEndpoints.bulkEntrySync, payload);
   const raw: any = res.data ?? {};
@@ -312,6 +319,7 @@ export async function syncBulkEntry(payload: {
     deleted: d.deleted ?? 0,
     failed: d.failed ?? 0,
     rows: d.rows ?? undefined,
+    errors: Array.isArray(d.errors) ? d.errors : undefined,
   };
 }
 
@@ -467,11 +475,13 @@ export interface PayoutPayment {
 
 export interface AgencyPayoutSummary {
   grandTotal: number;
-  /** Advances on trips in the selected period */
+  /** Vehicle-trip advances only. Bulk Advance (driver salary) is not included. */
   totalAdvance: number;
+  /** Bulk Advance = driver salary on the period's bulk rows (information only) */
+  bulkDriverSalary?: number;
   /** Agency receipt payments only (does not include advances) */
   totalReceived: number;
-  /** advance + payments */
+  /** vehicle-trip advance + payments */
   totalApplied?: number;
   remaining: number;
   overpaid?: number;

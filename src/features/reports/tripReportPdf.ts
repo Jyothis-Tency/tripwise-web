@@ -251,7 +251,7 @@ export function downloadTripReportPdf(
 
   trips.forEach((trip, idx) => {
     const row = toTripReportRow(trip, resolveAgencyLabel);
-    const lines = buildReportCardLines(row, fieldSelection);
+    const lines = buildReportCardLines(row, fieldSelection, options.tripSource ?? "vehicle");
     const bodyRows = maxBodyLineCount(lines);
 
     const cardPadX = 3;

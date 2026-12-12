@@ -74,12 +74,6 @@ const VEHICLE_STATUS_OPTIONS = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-const BULK_STATUS_OPTIONS = [
-  { value: "all", label: "All statuses" },
-  { value: "pending", label: "Pending" },
-  { value: "converted", label: "Converted" },
-  { value: "cancelled", label: "Cancelled" },
-];
 
 const PAYMENT_STATUS_OPTIONS = [
   { value: "all", label: "All payments" },
@@ -335,8 +329,11 @@ export function ReportsPage() {
 
   // Keep status valid for the active dataset (bulk ≠ vehicle lifecycle statuses)
   useEffect(() => {
+    // Bulk trips have no statuses, so the status filter is always "all".
     const allowed =
-      tripSource === "bulk" ? BULK_STATUS_OPTIONS : VEHICLE_STATUS_OPTIONS;
+      tripSource === "bulk"
+        ? [{ value: "all", label: "All" }]
+        : VEHICLE_STATUS_OPTIONS;
     if (!allowed.some((o) => o.value === tripStatus)) {
       setTripStatus("all");
     }
@@ -429,7 +426,7 @@ export function ReportsPage() {
   }, [previewRequestKey, loadPreview, previewPage]);
 
   const handleOpenPdfModal = () => {
-    if (countSelectedFields(effectiveFieldSelection) === 0) {
+    if (countSelectedFields(effectiveFieldSelection, tripSource) === 0) {
       alert("Select at least one report field to include.");
       return;
     }
@@ -440,7 +437,7 @@ export function ReportsPage() {
   };
 
   const handleGeneratePdf = async (customFileName?: string) => {
-    if (countSelectedFields(effectiveFieldSelection) === 0) {
+    if (countSelectedFields(effectiveFieldSelection, tripSource) === 0) {
       alert("Select at least one report field to include.");
       return;
     }
@@ -487,7 +484,7 @@ export function ReportsPage() {
   const handleExportCsv = async () => {
     setExportingCsv(true);
     try {
-      if (countSelectedFields(effectiveFieldSelection) === 0) {
+      if (countSelectedFields(effectiveFieldSelection, tripSource) === 0) {
         alert("Select at least one report field to include.");
         return;
       }
@@ -551,7 +548,7 @@ export function ReportsPage() {
     paymentStatus,
   });
   const visibleFields = visibleReportFields(tripSource);
-  const selectedFieldCount = countSelectedFields(effectiveFieldSelection);
+  const selectedFieldCount = countSelectedFields(effectiveFieldSelection, tripSource);
   const hasPreviewData = previewTrips.length > 0;
   const isBusy = loadingPreview || generatingPdf || exportingCsv;
 
@@ -797,6 +794,8 @@ export function ReportsPage() {
                         type="button"
                         onClick={() => {
                           setTripSource(src);
+                          // Bulk trips have no per-trip payment status
+                          if (src === "bulk") setPaymentStatus("all");
                           setFieldSelection(defaultReportFieldSelection(src));
                           setTotalsSelection(defaultReportTotalsSelection(src));
                           // Bulk agency trips use pending/converted — not vehicle "completed"
@@ -823,14 +822,12 @@ export function ReportsPage() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
+                  {tripSource !== "bulk" && (
                   <div>
                     <label className={labelCls}>Trip status</label>
                     <select
                       value={
-                        (tripSource === "bulk"
-                          ? BULK_STATUS_OPTIONS
-                          : VEHICLE_STATUS_OPTIONS
-                        ).some((o) => o.value === tripStatus)
+                        VEHICLE_STATUS_OPTIONS.some((o) => o.value === tripStatus)
                           ? tripStatus
                           : "all"
                       }
@@ -840,16 +837,15 @@ export function ReportsPage() {
                       }}
                       className={fieldCls}
                     >
-                      {(tripSource === "bulk"
-                        ? BULK_STATUS_OPTIONS
-                        : VEHICLE_STATUS_OPTIONS
-                      ).map((o) => (
+                      {VEHICLE_STATUS_OPTIONS.map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label}
                         </option>
                       ))}
                     </select>
                   </div>
+                  )}
+                  {tripSource !== "bulk" && (
                   <div>
                     <label className={labelCls}>Payment</label>
                     <select
@@ -867,6 +863,7 @@ export function ReportsPage() {
                       ))}
                     </select>
                   </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -1279,6 +1276,7 @@ export function ReportsPage() {
                       resolveAgencyLabel={resolveAgencyLabel}
                       tripIndexOffset={(previewPage - 1) * PREVIEW_LIMIT}
                       reportTotals={reportTotals}
+                      tripSource={tripSource}
                       pageNote={
                         previewPagination.pages > 1
                           ? `Showing page ${previewPagination.page} of ${previewPagination.pages}`

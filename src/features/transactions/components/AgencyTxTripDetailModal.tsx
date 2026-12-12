@@ -949,7 +949,7 @@ function BulkTripSegmentCard({
               onSaved={handleSaved}
             />
             <BulkEditableRow
-              label="Advance paid"
+              label="Advance (driver salary)"
               value={fmtMoney(trip.advancePaid)}
               rawSeed={trip.advancePaid}
               fieldKey="advancePaid"

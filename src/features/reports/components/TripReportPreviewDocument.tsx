@@ -74,6 +74,7 @@ export function TripReportPreviewDocument({
   pageNote,
   tripIndexOffset = 0,
   reportTotals,
+  tripSource = "vehicle",
 }: {
   trips: HistoryTrip[];
   totalTrips: number;
@@ -86,6 +87,7 @@ export function TripReportPreviewDocument({
   tripIndexOffset?: number;
   /** Full vehicle/bulk totals across all matching trips. */
   reportTotals?: TripReportTotals | null;
+  tripSource?: "vehicle" | "bulk";
 }) {
   const generatedOn = (() => {
     const [y, m, d] = new Intl.DateTimeFormat("en-CA", {
@@ -273,7 +275,7 @@ export function TripReportPreviewDocument({
         <div className="mt-3 space-y-3">
           {trips.map((trip, idx) => {
             const row = toTripReportRow(trip, resolveAgencyLabel);
-            const lines = buildReportCardLines(row, fieldSelection);
+            const lines = buildReportCardLines(row, fieldSelection, tripSource);
             return (
               <TripReportCard
                 key={trip._id}

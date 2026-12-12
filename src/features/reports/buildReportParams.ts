@@ -42,8 +42,9 @@ export function buildTripReportHistoryParams(
   },
 ): HistoryParams {
   const tripSource = opts?.tripSource ?? "vehicle";
+  // Bulk trips have no per-trip payment status: agency payments are per agency.
   const paymentStatus =
-    opts?.paymentStatus && opts.paymentStatus !== "all"
+    tripSource !== "bulk" && opts?.paymentStatus && opts.paymentStatus !== "all"
       ? opts.paymentStatus
       : "";
   const allowedStatuses =

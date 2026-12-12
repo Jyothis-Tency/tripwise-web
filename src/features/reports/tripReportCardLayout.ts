@@ -10,6 +10,7 @@ export type ReportLine = { label: string; value: string };
 export function buildReportCardLines(
   row: TripReportRow,
   selection: ReportFieldSelection,
+  tripSource: "vehicle" | "bulk" = "vehicle",
 ): {
   header: ReportLine[];
   left: ReportLine[];
@@ -22,17 +23,17 @@ export function buildReportCardLines(
   });
 
   const header = selectedFieldsInSection(selection, "header").map((f) =>
-    line(f.id, reportFieldLabel(f.id)),
+    line(f.id, reportFieldLabel(f.id, tripSource)),
   );
 
   const left = selectedFieldsInSection(selection, "left").map((f) =>
-    line(f.id, reportFieldLabel(f.id)),
+    line(f.id, reportFieldLabel(f.id, tripSource)),
   );
   const middle = selectedFieldsInSection(selection, "middle").map((f) =>
-    line(f.id, reportFieldLabel(f.id)),
+    line(f.id, reportFieldLabel(f.id, tripSource)),
   );
   const right = selectedFieldsInSection(selection, "right").map((f) =>
-    line(f.id, reportFieldLabel(f.id)),
+    line(f.id, reportFieldLabel(f.id, tripSource)),
   );
 
   return { header, left, middle, right };

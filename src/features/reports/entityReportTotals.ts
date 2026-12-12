@@ -224,13 +224,13 @@ export function computeBulkReportTotals(trips: HistoryTrip[]): BulkReportTotals 
         : t.balanceAmount != null
           ? n(t.balanceAmount)
           : Math.max(total - adv, 0);
-    const salary = computeDriverSalaryBreakdown(t);
+    // On a bulk trip the Advance is the driver's salary; the rest is commission.
     const profit = rem;
     grandTotal += total;
     advance += adv;
     remaining += rem;
     tolls += n(t.toll);
-    driverSalary += salary.driverBata;
+    driverSalary += adv;
     commissionProfit += profit;
     totalDurationMs += tripDurationMs(t);
     const day = tripDayKey(t);

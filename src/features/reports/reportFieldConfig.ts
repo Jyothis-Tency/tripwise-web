@@ -142,7 +142,13 @@ export const REPORT_FIELD_DEFS: ReportFieldDef[] = [
     section: "right",
     defaultOn: false,
   },
-  // { id: "agencyProfit", label: "Owner Profit", section: "right", defaultOn: false },
+  // Bulk only: Grand Total − Advance (the Advance is the driver's salary)
+  {
+    id: "agencyProfit",
+    label: "Commission Profit",
+    section: "right",
+    defaultOn: false,
+  },
   { id: "fuelExpense", label: "Fuel", section: "right", defaultOn: false },
   { id: "extraExpenses", label: "Extra Expenses", section: "right", defaultOn: true },
   { id: "advance", label: "Advance", section: "right", defaultOn: true },
@@ -159,6 +165,7 @@ export const REPORT_FIELD_DEFS: ReportFieldDef[] = [
 
 /** Bulk-only presentation fields (not typical vehicle-trip columns). */
 export const BULK_ONLY_FIELDS: ReportFieldId[] = [
+  "agencyProfit",
   "grandTotal",
   "toll",
   "mobileNumber",
@@ -168,6 +175,25 @@ export const BULK_ONLY_FIELDS: ReportFieldId[] = [
 
 /** Vehicle-trip fields that do not apply to bulk agency trips. */
 export const VEHICLE_ONLY_FIELDS: ReportFieldId[] = [
+  // Bulk trips have no statuses: once entered, that's all.
+  "status",
+  "isCompleted",
+  "driverPhone",
+  "vehicleType",
+  // Bulk entry has one price (Grand Total); these only repeat it.
+  "agencyCost",
+  "cabCost",
+  // Agency payments are recorded per agency, not per bulk trip, so a bulk trip
+  // has no paid / remaining / payment status.
+  "paymentStatus",
+  "paidAmount",
+  "balance",
+  // On a bulk trip the Advance IS the driver salary, so it is shown once, as
+  // "Advance (Driver Salary)", instead of twice.
+  "driverSalary",
+  // Repeats of Distance and Hours.
+  "totalKm",
+  "totalTime",
   "from",
   "to",
   "customer",
@@ -194,39 +220,24 @@ export function defaultReportFieldSelection(
         sel[f.id] = false;
         continue;
       }
-      if (BULK_ONLY_FIELDS.includes(f.id)) {
-        // Bulk entry always cares about these operational/money fields
-        if (
-          f.id === "grandTotal" ||
-          f.id === "toll" ||
-          f.id === "hours" ||
-          f.id === "mobileNumber"
-        ) {
-          sel[f.id] = true;
-          continue;
-        }
-        sel[f.id] = f.defaultOn;
+      // Optional in bulk: not typed in the Bulk Entry trip rows
+      if (f.id === "mobileNumber") {
+        sel[f.id] = false;
         continue;
       }
-      // Shared operational + money fields for bulk agency reports
+      // Everything else visible in bulk comes from bulk entry
       if (
-        f.id === "cabCost" ||
+        f.id === "grandTotal" ||
         f.id === "advance" ||
-        f.id === "balance" ||
-        f.id === "paidAmount" ||
-        f.id === "paymentStatus" ||
-        f.id === "driverSalary" ||
-        f.id === "agencyCost" ||
         f.id === "agencyProfit" ||
+        f.id === "toll" ||
+        f.id === "hours" ||
         f.id === "startKilometers" ||
         f.id === "endKilometers" ||
         f.id === "startTime" ||
         f.id === "endTime" ||
-        f.id === "totalKm" ||
-        f.id === "totalTime" ||
         f.id === "distance" ||
         f.id === "endDate" ||
-        f.id === "vehicleType" ||
         f.id === "notes" ||
         f.id === "reportTotals"
       ) {
@@ -275,7 +286,12 @@ export function visibleReportFields(
     if (tripSource === "bulk" && VEHICLE_ONLY_FIELDS.includes(f.id)) return false;
     if (tripSource === "vehicle" && BULK_ONLY_FIELDS.includes(f.id)) return false;
     return true;
-  });
+  }).map((f) =>
+    // On a bulk trip the Advance is the driver's salary.
+    tripSource === "bulk" && f.id === "advance"
+      ? { ...f, label: "Advance (Driver Salary)" }
+      : f,
+  );
 }
 
 export function selectionForAllVisible(

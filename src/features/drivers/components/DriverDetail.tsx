@@ -286,7 +286,7 @@ function buildDriverPaymentRows(
         rawId: t._id,
         amount: adv,
         kind: "bulk" as const,
-        notes: [agency, vehicleNum, `Bulk advance (driver bata: 0, personal expense: 0, bulk amount: ${adv})`].filter(Boolean).join(" · "),
+        notes: [agency, vehicleNum, `Bulk driver salary (advance): ${adv}`].filter(Boolean).join(" · "),
         date: t.date,
         source: "bulk_trip" as const,
         tripDetail: {

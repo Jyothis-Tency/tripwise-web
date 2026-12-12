@@ -1,5 +1,6 @@
 import {
   memo,
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -77,6 +78,7 @@ import {
   type PayoutPayment,
 } from "../api";
 import { GuestLinkButton } from "../../guest-bulk/components/GuestInvitesPanel";
+import { bulkRowIssues } from "../bulkValidation";
 import {
   ensureAgencyGuestInvite,
   fetchGuestBulkInvites,
@@ -264,6 +266,12 @@ function finalizeBulkGroupsForDisplay(groups: DriverGroup[]): DriverGroup[] {
 }
 
 type EntryFilterStatus = "all" | "pending" | "completed";
+
+/** Short, human-friendly bulk trip id (e.g. BT-4F2A9C) from the stored id. */
+function bulkTripShortId(id?: string | null): string {
+  const raw = String(id ?? "").trim();
+  return raw ? `BT-${raw.slice(-6).toUpperCase()}` : "";
+}
 type EntrySortDir = "desc" | "asc";
 
 const entryFilterFieldCls =
@@ -330,6 +338,7 @@ function EntryFiltersBar({
   onDateToChange,
   compact = false,
   showDateFilters = true,
+  showStatusFilter = true,
   sortNewestLabel = "↓ Newest",
   sortOldestLabel = "↑ Oldest",
   defaultSortDir = "desc",
@@ -354,6 +363,8 @@ function EntryFiltersBar({
   compact?: boolean;
   /** Page-level driver bar can hide date range (dates live on per-driver filters). */
   showDateFilters?: boolean;
+  /** Bulk trips have no statuses, so Bulk Entry hides the status filter. */
+  showStatusFilter?: boolean;
   sortNewestLabel?: string;
   sortOldestLabel?: string;
   /** Neutral sort direction for “Clear” / active-filter detection. */
@@ -362,7 +373,7 @@ function EntryFiltersBar({
   endAction?: ReactNode;
 }) {
   const filterBadgeCount =
-    (filterStatus !== "all" ? 1 : 0) +
+    (showStatusFilter && filterStatus !== "all" ? 1 : 0) +
     (showDateFilters && (dateFrom || dateTo) ? 1 : 0);
   const hasActiveFilters =
     filterBadgeCount > 0 ||
@@ -456,7 +467,7 @@ function EntryFiltersBar({
 
       {!filtersOpen && filterBadgeCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 sm:px-4">
-          {filterStatus !== "all" && (
+          {showStatusFilter && filterStatus !== "all" && (
             <EntryActivePill
               label={
                 filterStatus === "pending" ? "Pending" : "Completed"
@@ -511,6 +522,7 @@ function EntryFiltersBar({
               />
             </div>
           )}
+          {showStatusFilter && (
           <div className="flex gap-1 rounded-xl border border-slate-200 bg-[var(--bg-card)] p-1 dark:border-[#252c4d]">
             {(
               [
@@ -537,6 +549,7 @@ function EntryFiltersBar({
               </button>
             ))}
           </div>
+          )}
           {hasActiveFilters && (
             <button
               type="button"
@@ -1182,18 +1195,14 @@ function generateAgencyPayoutPDF(
 
   // Summary — same ledger as payout screen
   y = drawSummaryRow(doc, "Grand Total", INR(data.grandTotal), y, true);
-  y = drawSummaryRow(doc, "Total Advance", INR(advance), y);
+  if (advance > 0) {
+    y = drawSummaryRow(doc, "Vehicle Trip Advance", INR(advance), y);
+  }
   y = drawSummaryRow(doc, "Payments Received", INR(received), y);
   y = drawSummaryRow(
     doc,
     "Balance (Grand Total − Payments)",
     INR(Math.abs((data.grandTotal ?? 0) - received)),
-    y,
-  );
-  y = drawSummaryRow(
-    doc,
-    "Total Applied (Advance + Payments)",
-    INR(applied),
     y,
   );
   y = drawSummaryRow(doc, "Remaining Balance", INR(remaining), y, true);
@@ -1313,6 +1322,8 @@ function generateBulkTripsPDF(
   agencyName: string,
   fileName: string,
   groups: DriverGroup[],
+  /** Owner's own copy: adds the Advance (the driver's salary) per trip. */
+  showAdvance = false,
 ) {
   const doc = new jsPDF("l", "mm", "a4"); // 'l' for landscape
   const pw = doc.internal.pageSize.getWidth();
@@ -1343,6 +1354,19 @@ function generateBulkTripsPDF(
   doc.text(grandLabel, 20, y);
   doc.setTextColor(16, 185, 129);
   doc.text(INR(reportGrandTotal), 20 + doc.getTextWidth(grandLabel), y);
+  if (showAdvance) {
+    const reportAdvance = validGroups.reduce(
+      (sum, g) =>
+        sum + g.rows.reduce((s, r) => s + (Number(r.advancePaid) || 0), 0),
+      0,
+    );
+    y += 7;
+    const advLabel = "Advance (driver salary): ";
+    doc.setTextColor(30, 41, 59);
+    doc.text(advLabel, 20, y);
+    doc.setTextColor(180, 83, 9);
+    doc.text(INR(reportAdvance), 20 + doc.getTextWidth(advLabel), y);
+  }
   y += 14;
 
   if (validGroups.length === 0) {
@@ -1356,7 +1380,9 @@ function generateBulkTripsPDF(
   }
 
   const NOTE_X = 195;
-  const totalColReserveMm = 32;
+  // Leave room for an extra Advance column when it is switched on.
+  const totalColReserveMm = showAdvance ? 58 : 32;
+  const advanceColX = pw - 20 - 32;
   const maxNotesW = Math.max(24, pw - 20 - totalColReserveMm - NOTE_X);
   const noteLineMm = 4;
 
@@ -1408,13 +1434,16 @@ function generateBulkTripsPDF(
     doc.text("HOURS", 165, y);
     doc.text("TOLL", 180, y);
     doc.text("NOTES", 195, y);
+    if (showAdvance) doc.text("ADVANCE", advanceColX, y, { align: "right" });
     doc.text("TOTAL", pw - 20, y, { align: "right" });
     y += 6;
 
     let groupGrandTotal = 0;
+    let groupAdvance = 0;
 
     g.rows.forEach((r) => {
       groupGrandTotal += r.grandTotal || 0;
+      groupAdvance += r.advancePaid || 0;
 
       doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
@@ -1448,6 +1477,12 @@ function generateBulkTripsPDF(
         noteY += noteLineMm;
       }
 
+      if (showAdvance) {
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(180, 83, 9);
+        doc.text(INR(r.advancePaid || 0), advanceColX, y, { align: "right" });
+      }
+
       // Total column
       doc.setFont("helvetica", "bold");
       doc.setTextColor(16, 185, 129);
@@ -1460,7 +1495,14 @@ function generateBulkTripsPDF(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
     doc.setTextColor(100, 116, 139);
-    doc.text(`Total: ${INR(groupGrandTotal)}`, pw - 20, y, { align: "right" });
+    doc.text(
+      showAdvance
+        ? `Advance: ${INR(groupAdvance)}     Total: ${INR(groupGrandTotal)}`
+        : `Total: ${INR(groupGrandTotal)}`,
+      pw - 20,
+      y,
+      { align: "right" },
+    );
 
     y += 18;
   });
@@ -1647,6 +1689,8 @@ export function AgencyPayoutTab({
 
   const gt = data?.grandTotal ?? 0;
   const advance = data?.totalAdvance ?? 0;
+  /** Bulk Advance = driver salary. Shown for information; never deducted. */
+  const driverSalaryTotal = data?.bulkDriverSalary ?? 0;
   const received = data?.totalReceived ?? 0;
   const applied = data?.totalApplied ?? advance + received;
   const overpaid = data?.overpaid ?? 0;
@@ -1688,9 +1732,9 @@ export function AgencyPayoutTab({
           },
           {
             key: "adv",
-            label: "Advance",
-            hint: "On trip rows",
-            value: advance,
+            label: "Driver Salary",
+            hint: "Advance on trip rows · not deducted",
+            value: driverSalaryTotal,
             color: "text-sky-700 dark:text-sky-400",
             bg: "bg-sky-50 border-sky-200 dark:bg-sky-500/10 dark:border-sky-500/20",
             signed: false,
@@ -1759,7 +1803,7 @@ export function AgencyPayoutTab({
       {gt > 0 && (
         <div>
           <div className="mb-1 flex justify-between text-xs text-slate-500">
-            <span>Payment Progress (Advance + Payments)</span>
+            <span>Payment Progress (Payments Received)</span>
             <span>{pct.toFixed(0)}%</span>
           </div>
           <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
@@ -2024,7 +2068,7 @@ export function DriverPayoutPanel({
       {/* Summary row */}
       <div className="grid grid-cols-3 gap-2">
         {[
-          { label: "Advance Owed", val: total, cls: "text-slate-700" },
+          { label: "Driver Salary", val: total, cls: "text-slate-700" },
           { label: "Paid", val: paid, cls: "text-emerald-700" },
           {
             label: "Remaining",
@@ -2240,6 +2284,8 @@ const BulkEntryTable = forwardRef<
     onDeleteTrips?: (ids: string[]) => Promise<void> | void;
     agencyId?: string;
     agencies?: Agency[];
+    /** Server rejection reasons keyed by clientRowId. */
+    rowErrors?: Record<string, string>;
     onTransferGroup?: (
       group: DriverGroup,
       targetAgencyId: string,
@@ -2260,8 +2306,8 @@ const BulkEntryTable = forwardRef<
     agencyId,
     agencies = [],
     onTransferGroup,
+    rowErrors = {},
     agencyName,
-    filterStatus = "all",
     search = "",
     dateFrom: _dateFrom = "",
     dateTo: _dateTo = "",
@@ -2332,6 +2378,8 @@ const BulkEntryTable = forwardRef<
     }
   }, [transferModalGi, transferTargetId, groups, onTransferGroup]);
   // Page-level filter is status only (pending/done). Date filters live per-driver.
+  // Bulk trips have no statuses: every saved trip is always shown.
+  const filterStatus: EntryFilterStatus = "all";
   const isRowHidden = (r: BulkTripRow) =>
     entryStatusHidden(r.isCompleted, filterStatus);
 
@@ -2389,6 +2437,7 @@ const BulkEntryTable = forwardRef<
   const [exportFromName, setExportFromName] = useState("");
   const [exportOwnerPhone, setExportOwnerPhone] = useState("");
   const [exportShowPhone, setExportShowPhone] = useState(true);
+  const [exportShowAdvance, setExportShowAdvance] = useState(false);
   const [exportProfileLoading, setExportProfileLoading] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [groupLocalFilters, setGroupLocalFilters] = useState<
@@ -2486,6 +2535,7 @@ const BulkEntryTable = forwardRef<
     setExportFromName(ownerDisplayBase());
     setExportOwnerPhone(String(user?.phone ?? "").trim());
     setExportShowPhone(true);
+    setExportShowAdvance(false);
     setExportOpen(true);
     setExportProfileLoading(true);
     try {
@@ -2601,6 +2651,7 @@ const BulkEntryTable = forwardRef<
       agencyName || "Agency",
       fileName,
       reportGroups,
+      exportShowAdvance,
     );
     setExportOpen(false);
     setExportError(null);
@@ -2613,6 +2664,7 @@ const BulkEntryTable = forwardRef<
     exportFromName,
     exportOwnerPhone,
     exportShowPhone,
+    exportShowAdvance,
     exportStartDate,
   ]);
   const updateGroupField = useCallback(
@@ -2622,21 +2674,6 @@ const BulkEntryTable = forwardRef<
         next[gi] = { ...next[gi], [field]: val };
       return next;
     });
-    },
-    [onChange],
-  );
-
-  const toggleComplete = useCallback(
-    (gi: number, ri: number) => {
-      onChange((prev) => {
-      const next = [...prev];
-        next[gi] = { ...next[gi], rows: [...next[gi].rows] };
-        next[gi].rows[ri] = {
-          ...next[gi].rows[ri],
-          isCompleted: !next[gi].rows[ri].isCompleted,
-        };
-        return next;
-      });
     },
     [onChange],
   );
@@ -2810,11 +2847,6 @@ const BulkEntryTable = forwardRef<
           <div className="p-5 sm:p-6 space-y-4">
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 dark:border-[#1e2638] dark:bg-white/5 dark:text-slate-200">
               <span className="font-semibold">{agencyName || "Agency"}</span>
-              <span className="text-slate-500 dark:text-slate-400">
-                {" "}
-                • Filter:{" "}
-                <span className="font-semibold capitalize">{filterStatus}</span>
-              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2908,6 +2940,21 @@ const BulkEntryTable = forwardRef<
               </p>
             </div>
 
+            <label className="flex items-start gap-2 text-sm text-slate-700 cursor-pointer select-none dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={exportShowAdvance}
+                onChange={(e) => setExportShowAdvance(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600"
+              />
+              <span>
+                Show Advance (driver salary)
+                <span className="block text-[11px] text-slate-500">
+                  For your own copy only. Leave off when sending to the agency.
+                </span>
+              </span>
+            </label>
+
             {exportError && (
               <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
                 {exportError}
@@ -2924,6 +2971,7 @@ const BulkEntryTable = forwardRef<
                   setExportFromName(ownerDisplayBase());
                   setExportOwnerPhone(String(user?.phone ?? "").trim());
                   setExportShowPhone(true);
+                  setExportShowAdvance(false);
                   setExportError(null);
                 }}
                 className="flex-1 rounded-xl border border-slate-200 bg-[var(--bg-elevated)] py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-[#1e2638] dark:text-slate-200 dark:hover:bg-white/10"
@@ -3192,9 +3240,30 @@ const BulkEntryTable = forwardRef<
                 key={r.clientRowId}
                 className="space-y-2 p-2.5 sm:p-4 sm:space-y-3"
               >
+                {(() => {
+                  const msgs = [
+                    ...bulkRowIssues(r, g.driverName),
+                    ...(rowErrors[r.clientRowId] ? [rowErrors[r.clientRowId]] : []),
+                  ];
+                  return msgs.length > 0 ? (
+                    <ul className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                      {msgs.map((m, i) => (
+                        <li key={i}>• {m}</li>
+                      ))}
+                    </ul>
+                  ) : null;
+                })()}
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] font-bold uppercase text-indigo-500 dark:text-indigo-300">
                     Trip {displayRi + 1}
+                    {r._id ? (
+                      <span
+                        title="Bulk trip ID"
+                        className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold normal-case text-slate-500 dark:bg-white/10 dark:text-slate-300"
+                      >
+                        {bulkTripShortId(r._id)}
+                      </span>
+                    ) : null}
                   </span>
                   <div className="flex items-center gap-2.5">
                     {r.distance > 0 && (
@@ -3207,16 +3276,6 @@ const BulkEntryTable = forwardRef<
                         {r.hours} hrs
                       </span>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => toggleComplete(gi, ri)}
-                      title={
-                        r.isCompleted ? "Mark as pending" : "Mark as completed"
-                      }
-                      className={`p-1 transition ${r.isCompleted ? "text-emerald-500 hover:text-emerald-600" : "text-slate-300 hover:text-slate-400"}`}
-                    >
-                      <CheckCircle className="h-4 w-4" />
-                    </button>
                     {r._id ? (
                       <button
                         type="button"
@@ -3396,13 +3455,13 @@ const BulkEntryTable = forwardRef<
                       </strong>
                     </span>
                     <span className="text-slate-500 dark:text-slate-400">
-                      Adv{" "}
+                      Salary{" "}
                       <strong className="text-slate-800 dark:text-slate-100">
                         ₹{advance.toLocaleString("en-IN")}
                       </strong>
                     </span>
                     <span className="text-slate-500 dark:text-slate-400">
-                      Bal{" "}
+                      Profit{" "}
                       <strong className="text-emerald-600">
                         ₹{balance.toLocaleString("en-IN")}
                       </strong>
@@ -3413,6 +3472,13 @@ const BulkEntryTable = forwardRef<
             </div>
           </div>
           </div>
+
+          {!g.driverName.trim() &&
+            g.rows.some((r) => bulkRowIssues(r, "x").length > 0 || bulkRowHasData(r)) && (
+              <div className="mx-3 mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                Enter the driver name — none of this card&apos;s trips are saved until you do.
+              </div>
+            )}
 
           <div className={`${mobileExpanded ? "block" : "hidden"} md:block`}>
           <EntryFiltersBar
@@ -3431,6 +3497,7 @@ const BulkEntryTable = forwardRef<
               patchGroupLocalFilter(gKey, { filtersOpen: v })
             }
             filterStatus={gf.filterStatus}
+            showStatusFilter={false}
             onFilterStatusChange={(v) =>
               patchGroupLocalFilter(gKey, { filterStatus: v })
             }
@@ -3459,7 +3526,7 @@ const BulkEntryTable = forwardRef<
                   <th className="px-2 py-2 min-w-[200px]">Time (Start/End)</th>
                   <th className="px-2 py-2">Hrs.</th>
                   <th className="px-2 py-2">Toll</th>
-                  <th className="px-2 py-2">Advance</th>
+                  <th className="px-2 py-2" title="Advance = the driver's salary for this trip">Advance</th>
                   <th className="px-2 py-2">Grand Total</th>
                   <th className="px-2 py-2 min-w-[130px]">Notes</th>
                   <th className="px-2 py-2 w-10"></th>
@@ -3481,13 +3548,25 @@ const BulkEntryTable = forwardRef<
                   visibleRowIndexes.map((ri, displayRi) => {
                     const r = g.rows[ri];
                     if (!r) return null;
+                    const issueMsgs = [
+                      ...bulkRowIssues(r, g.driverName),
+                      ...(rowErrors[r.clientRowId] ? [rowErrors[r.clientRowId]] : []),
+                    ];
                     return (
+                  <Fragment key={r.clientRowId}>
                   <tr
-                    key={r.clientRowId}
                     className="border-t border-slate-50 hover:bg-slate-50/30 dark:border-[#1e2638] dark:hover:bg-white/[0.03]"
                   >
                     <td className="px-2 py-1.5 text-slate-400 font-medium">
                       {displayRi + 1}
+                      {r._id ? (
+                        <div
+                          title={`Bulk trip ID ${bulkTripShortId(r._id)}`}
+                          className="mt-1 font-mono text-[9px] font-semibold leading-tight text-slate-400"
+                        >
+                          {bulkTripShortId(r._id)}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-2 py-1.5">
                       <div className="flex flex-col gap-1">
@@ -3605,6 +3684,18 @@ const BulkEntryTable = forwardRef<
                       </div>
                     </td>
                   </tr>
+                  {issueMsgs.length > 0 && (
+                    <tr>
+                      <td colSpan={12} className="px-3 pb-2">
+                        <ul className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                          {issueMsgs.map((m, i) => (
+                            <li key={i}>• {m}</li>
+                          ))}
+                        </ul>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                     );
                   })
                 )}
@@ -3652,13 +3743,13 @@ const BulkEntryTable = forwardRef<
                       </strong>
                     </span>
                     <span className="text-slate-500 dark:text-slate-400">
-                      Advance:{" "}
+                      Driver salary:{" "}
                       <strong className="text-slate-800 dark:text-slate-100">
                         ₹{advance.toLocaleString("en-IN")}
                       </strong>
                     </span>
                     <span className="text-slate-500 dark:text-slate-400">
-                      Balance:{" "}
+                      Profit:{" "}
                       <strong className="text-emerald-600">
                         ₹{balance.toLocaleString("en-IN")}
                       </strong>
@@ -4470,6 +4561,9 @@ export function BulkEntryPage() {
   const [filterStatus, setFilterStatus] = useState<EntryFilterStatus>("pending");
   const [tableSearch, setTableSearch] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // Why the server refused to save something (per row, plus card-level notes).
+  const [serverRowErrors, setServerRowErrors] = useState<Record<string, string>>({});
+  const [serverGroupErrors, setServerGroupErrors] = useState<string[]>([]);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [sortDir, setSortDir] = useState<EntrySortDir>("desc");
@@ -4542,8 +4636,9 @@ export function BulkEntryPage() {
       const validGroups = groups
         .map((g) => {
           const driverName = g.driverName.trim();
+          // Vehicle number is optional — a trip saves with just the driver.
           const vehicleNumber = g.vehicleNumber.trim();
-          if (!driverName || !vehicleNumber) return null;
+          if (!driverName) return null;
 
           const dataRows = g.rows.filter((r) => bulkRowHasData(r));
           if (dataRows.length > 0) {
@@ -4568,6 +4663,17 @@ export function BulkEntryPage() {
         agencyName: selectedAgency.name,
         driverGroups: validGroups,
       });
+
+      // Remember anything the server refused, so it is shown instead of failing silently.
+      const rowErrs: Record<string, string> = {};
+      const groupErrs: string[] = [];
+      (res.errors ?? []).forEach((e) => {
+        if (!e.message) return;
+        if (e.clientRowId) rowErrs[e.clientRowId] = e.message;
+        else groupErrs.push(e.message);
+      });
+      setServerRowErrors(rowErrs);
+      setServerGroupErrors(groupErrs);
 
       // Patch returned _id mappings back into state so refresh doesn't duplicate server rows.
       const mappings = (res.rows ?? []).filter(
@@ -5484,11 +5590,11 @@ export function BulkEntryPage() {
             </span>
           )}
 
-          {/* Agency Total Balance Display */}
+          {/* Agency total profit (Grand Total − Advance/driver salary) */}
           {selectedAgency && isBulkMode && (
             <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 border border-emerald-100 shadow-sm transition-all hover:shadow hover:bg-emerald-100/60 shrink-0 dark:bg-emerald-500/10 dark:border-emerald-500/20">
               <span className="text-xs sm:text-sm font-bold text-emerald-600 uppercase tracking-wider">
-                Balance:
+                Profit:
               </span>
               <span
                 className={`text-sm sm:text-base font-bold ${agencyTotalBalance < 0 ? "text-red-600" : "text-emerald-700"}`}
@@ -5504,7 +5610,7 @@ export function BulkEntryPage() {
           {selectedAgency && isBulkMode && (
             <div className="sm:hidden flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-1 border border-emerald-100 dark:bg-emerald-500/10 dark:border-emerald-500/20">
               <span className="text-[10px] font-bold text-emerald-600 uppercase">
-                Bal:
+                Profit:
               </span>
               <span
                 className={`text-xs font-bold ${agencyTotalBalance < 0 ? "text-red-600" : "text-emerald-700"}`}
@@ -5603,6 +5709,7 @@ export function BulkEntryPage() {
               onFiltersOpenChange={setFiltersOpen}
               filterStatus={filterStatus}
               onFilterStatusChange={setFilterStatus}
+              showStatusFilter={!isBulkMode}
               dateFrom={dateFrom}
               dateTo={dateTo}
               onDateFromChange={setDateFrom}
@@ -5630,19 +5737,29 @@ export function BulkEntryPage() {
                 ) : null
               }
             />
+            {activeTab === "bulk" && serverGroupErrors.length > 0 && (
+              <div className="mx-3 mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                Some entries were not saved:
+                <ul className="mt-1 list-disc pl-4 font-medium">
+                  {serverGroupErrors.map((m, i) => (
+                    <li key={i}>{m}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {activeTab === "bulk" ? (
                 <BulkEntryTable
                   ref={bulkTableRef}
                   groups={bulkGroups}
                   onChange={setBulkGroups}
-                  filterStatus={filterStatus}
                   search={tableSearch}
                   dateFrom={dateFrom}
                   dateTo={dateTo}
                   sortDir={sortDir}
                   onDeleteTrip={handleDeleteTrip}
                   onDeleteTrips={handleDeleteTrips}
+                  rowErrors={serverRowErrors}
                   agencyId={selectedAgency._id ?? selectedAgency.id ?? ""}
                   agencies={agencies}
                   onTransferGroup={handleTransferBulkGroup}

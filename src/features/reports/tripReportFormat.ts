@@ -265,7 +265,11 @@ export function toTripReportRow(
 }
 
 /** Label shown in report for each field id. */
-export function reportFieldLabel(id: ReportFieldId): string {
+export function reportFieldLabel(
+  id: ReportFieldId,
+  tripSource: "vehicle" | "bulk" = "vehicle",
+): string {
+  if (tripSource === "bulk" && id === "advance") return "Advance (Driver Salary)";
   const labels: Record<ReportFieldId, string> = {
     driver: "Driver:",
     driverPhone: "Driver Phone:",
@@ -301,7 +305,7 @@ export function reportFieldLabel(id: ReportFieldId): string {
     driverSalary: "Driver Bata",
     personalExpenses: "Personal Expenses",
     totalSalary: "Total Salary",
-    agencyProfit: "Owner Profit",
+    agencyProfit: "Commission Profit",
     fuelExpense: "Fuel",
     extraExpenses: "Extra Expenses",
     advance: "Advance",

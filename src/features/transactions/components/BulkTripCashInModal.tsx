@@ -1,8 +1,7 @@
 import { useState, useRef } from "react";
 import { Loader2, Wallet, X } from "lucide-react";
 import { DatePicker } from "../../../components/ui/DatePicker";
-import { recordAgencyProfitPayout } from "../../cash-in-cash-out/api";
-import type { AgencyTrip } from "../../bulk-entry/api";
+import { addAgencyPayoutPayment, type AgencyTrip } from "../../bulk-entry/api";
 import { TRIP_CASH_IN_METHODS } from "../../vehicles/components/TripCashInModal";
 
 const inputCls =
@@ -35,7 +34,7 @@ export function BulkTripCashInModal({
     0,
   );
   // In the payments section of bulk trips of an agency, we only treat grand total.
-  // Advance is driver advance, not collected payment from the agency.
+  // Advance is the driver's salary, not a payment collected from the agency.
   const paidTotal = 0;
   const remainingTotal = Math.max(0, Math.round(totalGrand - paidTotal));
 
@@ -82,8 +81,8 @@ export function BulkTripCashInModal({
     setSaving(true);
     setError(null);
     try {
-      // Record agency cash-in payment so it reflects in the agency ledger
-      await recordAgencyProfitPayout(agencyId, {
+      // Money received FROM the agency (agency receipt), so it reduces what they owe.
+      await addAgencyPayoutPayment(agencyId, {
         amount: n,
         paymentDate: paymentDate || undefined,
         paymentMethod,

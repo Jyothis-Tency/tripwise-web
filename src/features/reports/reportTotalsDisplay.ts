@@ -31,7 +31,6 @@ export type BulkReportTotalFieldId =
   | "distance"
   | "grandTotal"
   | "advance"
-  | "remaining"
   | "tolls"
   | "driverSalary"
   | "commissionProfit";
@@ -64,10 +63,8 @@ export const BULK_REPORT_TOTAL_DEFS: ReportTotalFieldDef[] = [
   { id: "daysAndTime", label: "Days & Time", defaultOn: true },
   { id: "distance", label: "Distance", defaultOn: true },
   { id: "grandTotal", label: "Grand Total", defaultOn: true },
-  { id: "advance", label: "Advance", defaultOn: true },
-  { id: "remaining", label: "Remaining", defaultOn: true },
+  { id: "advance", label: "Advance (Driver Salary)", defaultOn: true },
   { id: "tolls", label: "Tolls", defaultOn: true },
-  { id: "driverSalary", label: "Driver Salary", defaultOn: true },
   { id: "commissionProfit", label: "Commission Profit", defaultOn: true },
 ];
 
@@ -151,10 +148,12 @@ export function tripReportTotalLines(
       { id: "daysAndTime", label: "Days & Time", value: totals.daysAndTime, emphasize: true },
       { id: "distance", label: "Distance", value: fmtKm(totals.distanceKm) },
       { id: "grandTotal", label: "Grand Total", value: fmtRs(totals.grandTotal), emphasize: true },
-      { id: "advance", label: "Advance", value: fmtRs(totals.advance) },
-      { id: "remaining", label: "Remaining", value: fmtRs(totals.remaining) },
+      {
+        id: "advance",
+        label: "Advance (Driver Salary)",
+        value: fmtRs(totals.advance),
+      },
       { id: "tolls", label: "Tolls", value: fmtRs(totals.tolls) },
-      { id: "driverSalary", label: "Driver Salary", value: fmtRs(totals.driverSalary) },
       {
         id: "commissionProfit",
         label: "Commission Profit",

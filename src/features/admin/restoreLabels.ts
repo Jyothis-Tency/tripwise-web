@@ -1,0 +1,21 @@
+export const COLLECTION_LABELS: Record<string, string> = {
+  trips: "Trips (Vehicles module)",
+  agencytrips: "Agency trips (bulk entry)",
+  agencynormaltrips: "Agency trips (normal)",
+  payments: "Payments",
+  agencies: "Agencies",
+  drivers: "Drivers",
+  parties: "Parties",
+  vehicles: "Vehicles",
+  expenses: "Expenses",
+  driversalaries: "Driver salaries",
+  owners: "Owners",
+  reminders: "Reminders",
+  owneraccountentries: "Owner account entries",
+  owneraccountconfigs: "Owner account settings",
+  guestbulkinvites: "Guest bulk invites",
+  guestbulksubmissions: "Guest bulk submissions",
+  guestlinkusers: "Guest link users",
+  financialauditlogs: "Financial audit logs",
+};
+export const collectionLabel = (c: string) => COLLECTION_LABELS[c] ?? c;

@@ -7,6 +7,8 @@ export interface User {
   role: UserRole;
   company?: string;
   phone?: string;
+  /** Cloudinary-hosted brand logo (Owner.logoUrl) */
+  logoUrl?: string;
 }
 
 export function isAdminRole(role?: string | null): boolean {

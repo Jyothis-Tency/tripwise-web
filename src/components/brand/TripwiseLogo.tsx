@@ -1,4 +1,5 @@
 import { useBrand, type BrandKey } from "../../lib/brand";
+import { useAuth } from "../../hooks/useAuth";
 
 type TripwiseLogoVariant = "navy" | "amber" | "auto";
 
@@ -278,6 +279,7 @@ export function TripwiseLogo({
   overrideBrand,
 }: TripwiseLogoProps) {
   const brand = useBrand();
+  const { user } = useAuth();
   const effectiveBrand: BrandKey =
     overrideBrand ??
     (overrideInway !== undefined
@@ -299,7 +301,20 @@ export function TripwiseLogo({
 
   let mark: React.ReactNode;
 
-  if (effectiveBrand === "rightline") {
+  // Owner logo hosted on Cloudinary (Owner.logoUrl). Only for the logged-in owner's own
+  // brand (not guest-link overrides); falls back to the built-in SVG marks if unset.
+  const cloudLogoUrl =
+    overrideBrand === undefined && overrideInway === undefined ? user?.logoUrl : undefined;
+
+  if (cloudLogoUrl) {
+    mark = (
+      <img
+        src={cloudLogoUrl}
+        alt={effectiveAlt}
+        className={`${markClass} object-contain`}
+      />
+    );
+  } else if (effectiveBrand === "rightline") {
     mark =
       variant === "auto" ? (
         <>

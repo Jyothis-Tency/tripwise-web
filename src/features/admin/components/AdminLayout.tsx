@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Building2,
+  DatabaseBackup,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -17,6 +18,7 @@ const nav = [
   { to: "/admin/owners", end: false, label: "Owners", icon: Building2 },
   { to: "/admin/drivers", end: false, label: "Drivers", icon: Users },
   { to: "/admin/audit-logs", end: false, label: "Audit Logs", icon: ScrollText },
+  { to: "/admin/backup", end: false, label: "Backup", icon: DatabaseBackup },
 ];
 
 export function AdminLayout() {

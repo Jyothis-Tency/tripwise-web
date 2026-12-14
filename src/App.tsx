@@ -1,4 +1,5 @@
 import { Route, Routes, Navigate } from "react-router-dom";
+import { DevEnvIndicator } from "./components/dev/DevEnvIndicator";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AdminProtectedRoute } from "./components/AdminProtectedRoute";
 import { LoginPage } from "./features/auth/pages/Login";
@@ -29,10 +30,12 @@ import { AdminLayout } from "./features/admin/components/AdminLayout";
 import { AdminOverviewPage } from "./features/admin/pages/AdminOverviewPage";
 import { AdminOwnersPage } from "./features/admin/pages/AdminOwnersPage";
 import { AdminDriversPage } from "./features/admin/pages/AdminDriversPage";
+import { AdminBackupPage } from "./features/admin/pages/AdminBackupPage";
 import { AdminAuditLogsPage } from "./features/admin/pages/AdminAuditLogsPage";
 
 function App() {
   return (
+    <>
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -50,6 +53,7 @@ function App() {
         <Route path="owners" element={<AdminOwnersPage />} />
         <Route path="drivers" element={<AdminDriversPage />} />
         <Route path="audit-logs" element={<AdminAuditLogsPage />} />
+        <Route path="backup" element={<AdminBackupPage />} />
       </Route>
 
       <Route
@@ -119,6 +123,8 @@ function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    <DevEnvIndicator />
+    </>
   );
 }
 

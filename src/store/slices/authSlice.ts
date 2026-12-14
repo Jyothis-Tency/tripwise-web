@@ -57,6 +57,7 @@ const authSlice = createSlice({
             role: (raw.role as User['role']) ?? 'owner',
             company: raw.company ?? '',
             phone: raw.phone ?? '',
+            logoUrl: raw.logoUrl ?? '',
           };
           state.tokens = { accessToken: token };
           state.isAuthenticated = true;
@@ -100,6 +101,7 @@ const authSlice = createSlice({
           role: (rawUser.role as any) ?? 'owner',
           company: rawUser.company ?? '',
           phone: rawUser.phone ?? '',
+          logoUrl: rawUser.logoUrl ?? '',
         };
 
         state.user = user;
